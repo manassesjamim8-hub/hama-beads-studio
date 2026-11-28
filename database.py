@@ -1,13 +1,11 @@
-import sqlite3
+import streamlit as st
+import psycopg2
+from psycopg2.extras import RealDictCursor
 import json
 from datetime import datetime
 
-DB_NAME = "hama_beads.db"
-
 def get_connection():
-    conn = sqlite3.connect(DB_NAME, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return psycopg2.connect(st.secrets["DATABASE_URL"], cursor_factory=RealDictCursor)
 
 def init_db():
     conn = get_connection()
@@ -27,7 +25,7 @@ def init_db():
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS projects (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             name TEXT NOT NULL,
             width INTEGER NOT NULL,
             height INTEGER NOT NULL,
@@ -39,15 +37,14 @@ def init_db():
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS orders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             client_name TEXT NOT NULL,
-            project_id INTEGER,
+            project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
             notes TEXT,
             price REAL NOT NULL,
             status TEXT DEFAULT 'Pendente',
             stock_deducted INTEGER DEFAULT 0,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (project_id) REFERENCES projects(id)
+            created_at TEXT NOT NULL
         )
     """)
 
@@ -83,41 +80,50 @@ def init_db():
             ("H48", "Rosa Pastel", 245, 180, 205, 150, 100),
         ]
         cur.executemany(
-            "INSERT INTO palette (code, name, r, g, b, stock, min_stock) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO palette (code, name, r, g, b, stock, min_stock) VALUES (%s, %s, %s, %s, %s, %s, %s)",
             initial_colors
         )
 
     conn.commit()
+    cur.close()
     conn.close()
 
 def get_palette(only_in_stock=False):
     conn = get_connection()
+    cur = conn.cursor()
     query = "SELECT * FROM palette"
     if only_in_stock:
         query += " WHERE stock > 0"
     query += " ORDER BY code"
-    rows = [dict(row) for row in conn.execute(query).fetchall()]
+    cur.execute(query)
+    rows = [dict(row) for row in cur.fetchall()]
+    cur.close()
     conn.close()
     return rows
 
 def add_palette_color(code, name, r, g, b, stock, min_stock):
     conn = get_connection()
+    cur = conn.cursor()
     try:
-        conn.execute(
-            "INSERT INTO palette (code, name, r, g, b, stock, min_stock) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        cur.execute(
+            "INSERT INTO palette (code, name, r, g, b, stock, min_stock) VALUES (%s, %s, %s, %s, %s, %s, %s)",
             (code.strip().upper(), name.strip(), int(r), int(g), int(b), int(stock), int(min_stock))
         )
         conn.commit()
         return True, "Cor cadastrada com sucesso!"
-    except sqlite3.IntegrityError:
+    except psycopg2.IntegrityError:
+        conn.rollback()
         return False, f"O código '{code}' já existe na paleta."
     finally:
+        cur.close()
         conn.close()
 
 def update_stock(code, new_stock):
     conn = get_connection()
-    conn.execute("UPDATE palette SET stock = ? WHERE code = ?", (max(0, int(new_stock)), code))
+    cur = conn.cursor()
+    cur.execute("UPDATE palette SET stock = %s WHERE code = %s", (max(0, int(new_stock)), code))
     conn.commit()
+    cur.close()
     conn.close()
 
 def deduct_stock_batch(counts_dict):
@@ -125,23 +131,28 @@ def deduct_stock_batch(counts_dict):
     cur = conn.cursor()
     for code, qty in counts_dict.items():
         if code and qty > 0:
-            cur.execute("UPDATE palette SET stock = MAX(0, stock - ?) WHERE code = ?", (qty, code))
+            cur.execute("UPDATE palette SET stock = GREATEST(0, stock - %s) WHERE code = %s", (qty, code))
     conn.commit()
+    cur.close()
     conn.close()
 
 def save_project(name, width, height, grid, estimated_price):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        "INSERT INTO projects (name, width, height, grid_json, estimated_price, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO projects (name, width, height, grid_json, estimated_price, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
         (name, width, height, json.dumps(grid), estimated_price, datetime.now().strftime("%Y-%m-%d %H:%M"))
     )
     conn.commit()
+    cur.close()
     conn.close()
 
 def get_projects():
     conn = get_connection()
-    rows = [dict(row) for row in conn.execute("SELECT * FROM projects ORDER BY id DESC").fetchall()]
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM projects ORDER BY id DESC")
+    rows = [dict(row) for row in cur.fetchall()]
+    cur.close()
     conn.close()
     for r in rows:
         r["grid"] = json.loads(r["grid_json"])
@@ -149,36 +160,45 @@ def get_projects():
 
 def delete_project(project_id):
     conn = get_connection()
-    conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+    cur = conn.cursor()
+    cur.execute("DELETE FROM projects WHERE id = %s", (project_id,))
     conn.commit()
+    cur.close()
     conn.close()
 
 def create_order(client_name, project_id, notes, price):
     conn = get_connection()
-    conn.execute(
-        "INSERT INTO orders (client_name, project_id, notes, price, status, created_at) VALUES (?, ?, ?, ?, 'Pendente', ?)",
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO orders (client_name, project_id, notes, price, status, created_at) VALUES (%s, %s, %s, %s, 'Pendente', %s)",
         (client_name, project_id, notes, price, datetime.now().strftime("%Y-%m-%d %H:%M"))
     )
     conn.commit()
+    cur.close()
     conn.close()
 
 def get_orders():
     conn = get_connection()
+    cur = conn.cursor()
     query = """
         SELECT o.*, p.name as project_name, p.grid_json
         FROM orders o
         LEFT JOIN projects p ON o.project_id = p.id
         ORDER BY o.id DESC
     """
-    rows = [dict(row) for row in conn.execute(query).fetchall()]
+    cur.execute(query)
+    rows = [dict(row) for row in cur.fetchall()]
+    cur.close()
     conn.close()
     return rows
 
 def update_order_status(order_id, new_status, mark_deducted=False):
     conn = get_connection()
+    cur = conn.cursor()
     if mark_deducted:
-        conn.execute("UPDATE orders SET status = ?, stock_deducted = 1 WHERE id = ?", (new_status, order_id))
+        cur.execute("UPDATE orders SET status = %s, stock_deducted = 1 WHERE id = %s", (new_status, order_id))
     else:
-        conn.execute("UPDATE orders SET status = ? WHERE id = ?", (new_status, order_id))
+        cur.execute("UPDATE orders SET status = %s WHERE id = %s", (new_status, order_id))
     conn.commit()
+    cur.close()
     conn.close()
