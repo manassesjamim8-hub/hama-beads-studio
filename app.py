@@ -13,6 +13,16 @@ import pricing
 st.set_page_config(page_title="Hama Beads Studio", layout="wide")
 db.init_db()
 
+# Ajuste responsivo para imagens não cortarem no celular
+st.markdown("""
+    <style>
+    img {
+        max-width: 100% !important;
+        height: auto !important;
+    }
+    </style>
+""", unsafe_allow_html=True)
+
 if "grid" not in st.session_state:
     st.session_state.grid = [[None for _ in range(29)] for _ in range(29)]
 if "history" not in st.session_state:
@@ -128,7 +138,7 @@ with tab_studio:
         w_curr = len(st.session_state.grid[0])
 
         st.metric("Total de Peças", f"{total_pieces} beads", f"Placa: {w_curr} × {h_curr} pinos")
-        st.caption("Clique diretamente sobre qualquer célula abaixo para pintar, apagar ou capturar a cor.")
+        st.caption("Toque ou clique sobre qualquer célula abaixo para pintar, apagar ou capturar a cor.")
 
         cell_px = max(14, min(26, 680 // max(w_curr, 1)))
         preview_img = gl.render_grid_image(
@@ -140,7 +150,8 @@ with tab_studio:
             show_codes=show_codes_canvas
         )
 
-        coords = streamlit_image_coordinates(preview_img, key="interactive_board")
+        # use_column_width=True ajusta a imagem à largura do celular e escala o clique automaticamente
+        coords = streamlit_image_coordinates(preview_img, key="interactive_board", use_column_width=True)
 
         if coords is not None:
             click_tuple = (coords["x"], coords["y"])
@@ -220,7 +231,7 @@ with tab_bom:
 
         st.divider()
         st.caption("Prévia da Folha de Montagem Exportável:")
-        st.image(sheet_img, use_container_width=False)
+        st.image(sheet_img, use_container_width=True)
 
 # ABA 3: PALETA & CONTROLE DE ESTOQUE
 with tab_stock:
