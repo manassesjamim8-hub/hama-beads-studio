@@ -20,6 +20,42 @@ DAILY_MISSIONS_CATALOG = [
     {"key": "publish_or_save", "title": "Salvar um projeto ou publicar na Comunidade", "xp": 60},
 ]
 
+DEFAULT_COLORS_SEED = [
+    ("H01", "Branco", 248, 248, 248, 500, 100),
+    ("H02", "Creme", 242, 232, 189, 300, 100),
+    ("H03", "Amarelo", 245, 208, 45, 400, 100),
+    ("H04", "Laranja", 235, 110, 35, 250, 100),
+    ("H05", "Vermelho", 205, 35, 40, 400, 100),
+    ("H06", "Rosa", 238, 130, 165, 200, 100),
+    ("H07", "Roxo", 115, 55, 145, 200, 100),
+    ("H08", "Azul Escuro", 30, 60, 140, 300, 100),
+    ("H09", "Azul Claro", 65, 155, 220, 300, 100),
+    ("H10", "Verde", 35, 145, 65, 350, 100),
+    ("H11", "Verde Claro", 130, 200, 75, 200, 100),
+    ("H12", "Marrom", 110, 65, 40, 250, 100),
+    ("H17", "Cinza", 145, 150, 155, 300, 100),
+    ("H18", "Preto", 25, 25, 28, 600, 150),
+    ("H20", "Marrom Avermelhado", 145, 55, 45, 200, 100),
+    ("H21", "Marrom Claro", 175, 125, 80, 200, 100),
+    ("H22", "Vermelho Escuro", 145, 25, 35, 200, 100),
+    ("H26", "Pele", 240, 190, 155, 250, 100),
+    ("H27", "Bege", 215, 180, 140, 200, 100),
+    ("H28", "Verde Escuro", 25, 85, 45, 250, 100),
+    ("H29", "Vinhedo / Borgonha", 105, 30, 60, 150, 100),
+    ("H43", "Amarelo Pastel", 248, 232, 130, 150, 100),
+    ("H44", "Vermelho Pastel", 240, 120, 120, 150, 100),
+    ("H45", "Roxo Pastel", 180, 145, 210, 150, 100),
+    ("H46", "Azul Pastel", 140, 195, 235, 150, 100),
+    ("H47", "Verde Pastel", 155, 220, 165, 150, 100),
+    ("H48", "Rosa Pastel", 245, 180, 205, 150, 100),
+]
+
+def get_default_palette():
+    return [
+        {"code": c[0], "name": c[1], "r": c[2], "g": c[3], "b": c[4], "stock": c[5], "min_stock": c[6]}
+        for c in DEFAULT_COLORS_SEED
+    ]
+
 def get_rank_info(xp):
     level = (xp // 100) + 1
     current_rank = RANKS[0]
@@ -63,6 +99,7 @@ def init_db():
             password_hash TEXT NOT NULL,
             bio TEXT DEFAULT 'Apaixonado(a) por Hama Beads e Pixel Art!',
             avatar_color TEXT DEFAULT '#FF4B4B',
+            avatar_base64 TEXT,
             xp INTEGER DEFAULT 0,
             created_at TEXT NOT NULL
         )
@@ -118,6 +155,9 @@ def init_db():
             width INTEGER NOT NULL,
             height INTEGER NOT NULL,
             grid_json TEXT NOT NULL,
+            views INTEGER DEFAULT 0,
+            art_rank TEXT DEFAULT 'Rank B',
+            xp_reward INTEGER DEFAULT 100,
             created_at TEXT NOT NULL
         )
     """)
@@ -155,38 +195,10 @@ def init_db():
     conn.close()
 
 def _seed_user_palette(cur, user_id):
-    initial_colors = [
-        (user_id, "H01", "Branco", 248, 248, 248, 500, 100),
-        (user_id, "H02", "Creme", 242, 232, 189, 300, 100),
-        (user_id, "H03", "Amarelo", 245, 208, 45, 400, 100),
-        (user_id, "H04", "Laranja", 235, 110, 35, 250, 100),
-        (user_id, "H05", "Vermelho", 205, 35, 40, 400, 100),
-        (user_id, "H06", "Rosa", 238, 130, 165, 200, 100),
-        (user_id, "H07", "Roxo", 115, 55, 145, 200, 100),
-        (user_id, "H08", "Azul Escuro", 30, 60, 140, 300, 100),
-        (user_id, "H09", "Azul Claro", 65, 155, 220, 300, 100),
-        (user_id, "H10", "Verde", 35, 145, 65, 350, 100),
-        (user_id, "H11", "Verde Claro", 130, 200, 75, 200, 100),
-        (user_id, "H12", "Marrom", 110, 65, 40, 250, 100),
-        (user_id, "H17", "Cinza", 145, 150, 155, 300, 100),
-        (user_id, "H18", "Preto", 25, 25, 28, 600, 150),
-        (user_id, "H20", "Marrom Avermelhado", 145, 55, 45, 200, 100),
-        (user_id, "H21", "Marrom Claro", 175, 125, 80, 200, 100),
-        (user_id, "H22", "Vermelho Escuro", 145, 25, 35, 200, 100),
-        (user_id, "H26", "Pele", 240, 190, 155, 250, 100),
-        (user_id, "H27", "Bege", 215, 180, 140, 200, 100),
-        (user_id, "H28", "Verde Escuro", 25, 85, 45, 250, 100),
-        (user_id, "H29", "Vinhedo / Borgonha", 105, 30, 60, 150, 100),
-        (user_id, "H43", "Amarelo Pastel", 248, 232, 130, 150, 100),
-        (user_id, "H44", "Vermelho Pastel", 240, 120, 120, 150, 100),
-        (user_id, "H45", "Roxo Pastel", 180, 145, 210, 150, 100),
-        (user_id, "H46", "Azul Pastel", 140, 195, 235, 150, 100),
-        (user_id, "H47", "Verde Pastel", 155, 220, 165, 150, 100),
-        (user_id, "H48", "Rosa Pastel", 245, 180, 205, 150, 100),
-    ]
+    rows = [(user_id, *c) for c in DEFAULT_COLORS_SEED]
     cur.executemany(
         "INSERT INTO palette (user_id, code, name, r, g, b, stock, min_stock) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-        initial_colors
+        rows
     )
 
 def register_user(name, email, password, avatar_color="#FF4B4B"):
@@ -197,7 +209,7 @@ def register_user(name, email, password, avatar_color="#FF4B4B"):
         cur.execute(
             """INSERT INTO users (name, email, password_hash, avatar_color, xp, created_at)
                VALUES (%s, %s, %s, %s, 50, %s)
-               RETURNING id, name, email, bio, avatar_color, xp, created_at""",
+               RETURNING id, name, email, bio, avatar_color, avatar_base64, xp, created_at""",
             (name.strip(), clean_email, _hash_password(password), avatar_color, datetime.now().strftime("%Y-%m-%d %H:%M"))
         )
         user = dict(cur.fetchone())
@@ -227,7 +239,7 @@ def authenticate_user(email, password):
 def get_user_profile(user_id):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT id, name, email, bio, avatar_color, xp, created_at FROM users WHERE id = %s", (user_id,))
+    cur.execute("SELECT id, name, email, bio, avatar_color, avatar_base64, xp, created_at FROM users WHERE id = %s", (user_id,))
     row = cur.fetchone()
     cur.close()
     conn.close()
@@ -236,19 +248,25 @@ def get_user_profile(user_id):
 def get_all_users():
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT id, name, bio, avatar_color, xp, created_at FROM users ORDER BY xp DESC")
+    cur.execute("SELECT id, name, bio, avatar_color, avatar_base64, xp, created_at FROM users ORDER BY xp DESC")
     rows = [dict(r) for r in cur.fetchall()]
     cur.close()
     conn.close()
     return rows
 
-def update_user_profile(user_id, name, bio, avatar_color):
+def update_user_profile(user_id, name, bio, avatar_color, avatar_base64=None):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute(
-        "UPDATE users SET name = %s, bio = %s, avatar_color = %s WHERE id = %s",
-        (name.strip(), bio.strip(), avatar_color, user_id)
-    )
+    if avatar_base64 is not None:
+        cur.execute(
+            "UPDATE users SET name = %s, bio = %s, avatar_color = %s, avatar_base64 = %s WHERE id = %s",
+            (name.strip(), bio.strip(), avatar_color, avatar_base64, user_id)
+        )
+    else:
+        cur.execute(
+            "UPDATE users SET name = %s, bio = %s, avatar_color = %s WHERE id = %s",
+            (name.strip(), bio.strip(), avatar_color, user_id)
+        )
     conn.commit()
     cur.close()
     conn.close()
@@ -285,6 +303,8 @@ def get_daily_missions_status(user_id):
     return result
 
 def complete_daily_mission(user_id, mission_key):
+    if not user_id:
+        return False
     today = date.today().isoformat()
     mission = next((m for m in DAILY_MISSIONS_CATALOG if m["key"] == mission_key), None)
     if not mission:
@@ -314,38 +334,55 @@ def complete_daily_mission(user_id, mission_key):
     conn.close()
     return True
 
-# --- COMUNIDADE (POSTS, LIKES, COMENTÁRIOS) ---
-def publish_community_post(user_id, title, description, width, height, grid):
+# --- COMUNIDADE ---
+def publish_community_post(user_id, title, description, width, height, grid, art_rank="Rank B", xp_reward=100):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        """INSERT INTO community_posts (user_id, title, description, width, height, grid_json, created_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-        (user_id, title.strip(), description.strip(), width, height, json.dumps(grid), datetime.now().strftime("%Y-%m-%d %H:%M"))
+        """INSERT INTO community_posts (user_id, title, description, width, height, grid_json, views, art_rank, xp_reward, created_at)
+           VALUES (%s, %s, %s, %s, %s, %s, 1, %s, %s, %s)""",
+        (user_id, title.strip(), description.strip(), width, height, json.dumps(grid), art_rank, int(xp_reward), datetime.now().strftime("%Y-%m-%d %H:%M"))
     )
     conn.commit()
     cur.close()
     conn.close()
-    add_xp(user_id, 100)
+    add_xp(user_id, xp_reward)
     complete_daily_mission(user_id, "publish_or_save")
 
-def get_community_posts(current_user_id, author_id=None):
+def increment_post_views(post_ids):
+    if not post_ids:
+        return
     conn = get_connection()
     cur = conn.cursor()
-    params = [current_user_id]
+    cur.execute("UPDATE community_posts SET views = COALESCE(views, 0) + 1 WHERE id = ANY(%s)", (list(post_ids),))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def get_community_posts(current_user_id=None, author_id=None, order_by="recent"):
+    conn = get_connection()
+    cur = conn.cursor()
+    uid_param = current_user_id if current_user_id else -1
+    params = [uid_param]
     where_clause = ""
     if author_id is not None:
         where_clause = "WHERE cp.user_id = %s"
         params.append(author_id)
 
+    order_sql = "ORDER BY cp.id DESC"
+    if order_by == "likes":
+        order_sql = "ORDER BY likes_count DESC, cp.id DESC"
+    elif order_by == "views":
+        order_sql = "ORDER BY cp.views DESC, cp.id DESC"
+
     query = f"""
-        SELECT cp.*, u.name as author_name, u.avatar_color as author_color, u.xp as author_xp,
+        SELECT cp.*, u.name as author_name, u.avatar_color as author_color, u.avatar_base64 as author_avatar, u.xp as author_xp,
                (SELECT COUNT(*) FROM post_likes pl WHERE pl.post_id = cp.id) as likes_count,
                (SELECT COUNT(*) FROM post_likes pl WHERE pl.post_id = cp.id AND pl.user_id = %s) as user_liked
         FROM community_posts cp
         JOIN users u ON cp.user_id = u.id
         {where_clause}
-        ORDER BY cp.id DESC
+        {order_sql}
     """
     cur.execute(query, tuple(params))
     posts = [dict(r) for r in cur.fetchall()]
@@ -406,7 +443,9 @@ def delete_community_post(post_id, user_id):
     conn.close()
 
 # --- PALETA, ESTOQUE, PROJETOS E PEDIDOS ---
-def get_palette(user_id, only_in_stock=False):
+def get_palette(user_id=None, only_in_stock=False):
+    if not user_id:
+        return get_default_palette()
     conn = get_connection()
     cur = conn.cursor()
     query = "SELECT * FROM palette WHERE user_id = %s"
@@ -417,16 +456,19 @@ def get_palette(user_id, only_in_stock=False):
     rows = [dict(row) for row in cur.fetchall()]
     cur.close()
     conn.close()
-    return rows
+    return rows if rows else get_default_palette()
 
-def get_global_palette_map(user_id):
+def get_global_palette_map(user_id=None):
+    global_map = {c["code"]: c for c in get_default_palette()}
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT DISTINCT ON (code) code, name, r, g, b FROM palette ORDER BY code, user_id")
-    global_map = {row["code"]: dict(row) for row in cur.fetchall()}
-    cur.execute("SELECT * FROM palette WHERE user_id = %s", (user_id,))
     for row in cur.fetchall():
         global_map[row["code"]] = dict(row)
+    if user_id:
+        cur.execute("SELECT * FROM palette WHERE user_id = %s", (user_id,))
+        for row in cur.fetchall():
+            global_map[row["code"]] = dict(row)
     cur.close()
     conn.close()
     return global_map

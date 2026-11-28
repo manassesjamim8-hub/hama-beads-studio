@@ -1,87 +1,188 @@
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from collections import Counter
-from PIL import Image, ImageDraw, ImageFont
 
 def count_beads(grid):
-    flat = [cell for row in grid for cell in row if cell is not None]
-    return dict(Counter(flat))
+    counts = Counter()
+    for row in grid:
+        for cell in row:
+            if cell is not None:
+                counts[cell] += 1
+    return dict(counts)
 
-def _get_contrast_color(r, g, b):
-    luminance = (0.299 * r + 0.587 * g + 0.114 * b)
-    return (20, 20, 20) if luminance > 140 else (245, 245, 245)
+def calculate_art_difficulty(grid, palette_map):
+    counts = count_beads(grid)
+    total_beads = sum(counts.values())
+    unique_colors = len(counts)
+    score = total_beads + (unique_colors * 35)
 
-def render_grid_image(grid, palette_map, mode="beads", cell_size=24, show_guides=True, show_codes=False):
-    height = len(grid)
-    width = len(grid[0]) if height > 0 else 0
+    if total_beads >= 1500 or score >= 2100:
+        return "Rank S", "👑", 250
+    elif total_beads >= 700 or score >= 1000:
+        return "Rank A", "💎", 180
+    elif total_beads >= 250 or score >= 400:
+        return "Rank B", "🔥", 130
+    else:
+        return "Rank C", "⭐", 90
 
-    img_w = width * cell_size + 1
-    img_h = height * cell_size + 1
+def render_grid_image(grid, palette_map, mode="beads", cell_size=22, show_guides=True, show_codes=False):
+    h = len(grid)
+    w = len(grid[0]) if h > 0 else 0
+    img_w = w * cell_size
+    img_h = h * cell_size
 
-    bg_color = (242, 244, 247)
-    canvas = Image.new("RGB", (img_w, img_h), bg_color)
-    draw = ImageDraw.Draw(canvas)
-    font = ImageFont.load_default()
+    bg_color = (242, 244, 248)
+    img = Image.new("RGB", (img_w, img_h), bg_color)
+    draw = ImageDraw.Draw(img)
 
-    for y in range(height):
-        for x in range(width):
+    for y in range(h):
+        for x in range(w):
+            code = grid[y][x]
             x0 = x * cell_size
             y0 = y * cell_size
             x1 = x0 + cell_size
             y1 = y0 + cell_size
 
-            code = grid[y][x]
-            if code and code in palette_map:
-                c = palette_map[code]
-                rgb = (c["r"], c["g"], c["b"])
+            if code is None:
+                cx = x0 + cell_size // 2
+                cy = y0 + cell_size // 2
+                r_peg = max(1, cell_size // 10)
+                draw.ellipse([cx - r_peg, cy - r_peg, cx + r_peg, cy + r_peg], fill=(200, 205, 212))
+            else:
+                c_info = palette_map.get(code, {"r": 120, "g": 120, "b": 120})
+                rgb = (c_info["r"], c_info["g"], c_info["b"])
 
                 if mode == "squares":
-                    draw.rectangle([x0, y0, x1, y1], fill=rgb, outline=(190, 195, 200))
+                    draw.rectangle([x0, y0, x1 - 1, y1 - 1], fill=rgb)
                 else:
-                    pad = max(1, cell_size // 14)
-                    draw.ellipse([x0 + pad, y0 + pad, x1 - pad, y1 - pad], fill=rgb, outline=(70, 70, 70))
-                    if not show_codes:
-                        hole_r = max(2, cell_size // 6)
-                        cx, cy = x0 + cell_size // 2, y0 + cell_size // 2
-                        draw.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=bg_color)
+                    pad = max(1, cell_size // 12)
+                    draw.ellipse([x0 + pad, y0 + pad, x1 - pad - 1, y1 - pad - 1], fill=rgb, outline=(40, 40, 40))
+                    hole_r = max(1, cell_size // 5)
+                    cx = x0 + cell_size // 2
+                    cy = y0 + cell_size // 2
+                    draw.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=bg_color)
 
-                if show_codes and cell_size >= 22:
-                    txt_color = _get_contrast_color(*rgb)
-                    draw.text((x0 + 3, y0 + (cell_size // 2) - 5), code, fill=txt_color, font=font)
-            else:
-                draw.rectangle([x0, y0, x1, y1], outline=(222, 225, 230))
-                cx, cy = x0 + cell_size // 2, y0 + cell_size // 2
-                draw.ellipse([cx - 2, cy - 2, cx + 2, cy + 2], fill=(195, 200, 208))
+                if show_codes and cell_size >= 18:
+                    brightness = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000
+                    txt_col = (255, 255, 255) if brightness < 128 else (15, 15, 15)
+                    draw.text((x0 + 2, y0 + 2), code, fill=txt_col)
 
     if show_guides:
-        for x in range(0, width + 1, 5):
-            px = x * cell_size
-            draw.line([(px, 0), (px, img_h)], fill=(110, 120, 135), width=2)
-        for y in range(0, height + 1, 5):
-            py = y * cell_size
-            draw.line([(0, py), (img_w, py)], fill=(110, 120, 135), width=2)
+        for x in range(w + 1):
+            col_line = (120, 125, 135) if x % 5 == 0 else (222, 225, 230)
+            width_line = 2 if x % 5 == 0 else 1
+            draw.line([(x * cell_size, 0), (x * cell_size, img_h)], fill=col_line, width=width_line)
+        for y in range(h + 1):
+            col_line = (120, 125, 135) if y % 5 == 0 else (222, 225, 230)
+            width_line = 2 if y % 5 == 0 else 1
+            draw.line([(0, y * cell_size), (img_w, y * cell_size)], fill=col_line, width=width_line)
 
-    return canvas
+    return img
+
+def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
+    """Renderiza a arte pronta sem grade e sem pinos vazios, com recorte automático e sombra realista."""
+    h = len(grid)
+    w = len(grid[0]) if h > 0 else 0
+
+    min_x, min_y = w, h
+    max_x, max_y = -1, -1
+    for y in range(h):
+        for x in range(w):
+            if grid[y][x] is not None:
+                if x < min_x: min_x = x
+                if x > max_x: max_x = x
+                if y < min_y: min_y = y
+                if y > max_y: max_y = y
+
+    if max_x < min_x or max_y < min_y:
+        return Image.new("RGB", (260, 260), bg_rgb)
+
+    crop_w = (max_x - min_x) + 1
+    crop_h = (max_y - min_y) + 1
+    cell_size = max(8, min(22, max_dim // max(crop_w, crop_h, 1)))
+
+    margin = cell_size * 2
+    canvas_w = crop_w * cell_size + margin * 2
+    canvas_h = crop_h * cell_size + margin * 2
+
+    art_layer = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+    shadow_layer = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+    draw_art = ImageDraw.Draw(art_layer)
+    draw_shd = ImageDraw.Draw(shadow_layer)
+
+    corner_r = max(2, cell_size // 3)
+    hole_r = max(1, cell_size // 7)
+
+    for y in range(min_y, max_y + 1):
+        for x in range(min_x, max_x + 1):
+            code = grid[y][x]
+            if code is None:
+                continue
+
+            c_info = palette_map.get(code, {"r": 130, "g": 130, "b": 130})
+            rgb = (c_info["r"], c_info["g"], c_info["b"])
+
+            px0 = margin + (x - min_x) * cell_size
+            py0 = margin + (y - min_y) * cell_size
+            px1 = px0 + cell_size
+            py1 = py0 + cell_size
+
+            # Sombra projetada
+            draw_shd.rounded_rectangle(
+                [px0 + 3, py0 + 5, px1 + 3, py1 + 5],
+                radius=corner_r,
+                fill=(0, 0, 0, 125)
+            )
+
+            # Corpo da bead levemente fundida
+            draw_art.rounded_rectangle(
+                [px0, py0, px1, py1],
+                radius=corner_r,
+                fill=(rgb[0], rgb[1], rgb[2], 255)
+            )
+
+            # Brilho sutil superior esquerdo (efeito plástico brilhante)
+            hl = (min(255, rgb[0] + 28), min(255, rgb[1] + 28), min(255, rgb[2] + 28), 160)
+            draw_art.arc([px0 + 2, py0 + 2, px1 - 2, py1 - 2], start=190, end=290, fill=hl, width=max(1, cell_size // 10))
+
+            # Furinho central sutil característico do bead fundido
+            cx = px0 + cell_size // 2
+            cy = py0 + cell_size // 2
+            hole_col = (max(0, rgb[0] - 45), max(0, rgb[1] - 45), max(0, rgb[2] - 45), 140)
+            draw_art.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=hole_col)
+
+    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(2, cell_size // 3)))
+    base = Image.new("RGBA", (canvas_w, canvas_h), (bg_rgb[0], bg_rgb[1], bg_rgb[2], 255))
+    combined = Image.alpha_composite(base, shadow_layer)
+    combined = Image.alpha_composite(combined, art_layer)
+    return combined.convert("RGB")
 
 def render_printable_sheet(grid, palette_map):
     counts = count_beads(grid)
-    grid_img = render_grid_image(grid, palette_map, mode="squares", cell_size=28, show_guides=True, show_codes=True)
+    grid_img = render_grid_image(grid, palette_map, mode="beads", cell_size=28, show_guides=True, show_codes=True)
+    gw, gh = grid_img.size
 
-    legend_width = 280
-    min_height = max(grid_img.height + 40, (len(counts) * 32) + 80)
-    sheet = Image.new("RGB", (grid_img.width + legend_width + 40, min_height), (255, 255, 255))
-    sheet.paste(grid_img, (20, 20))
+    legend_w = 340
+    total_w = gw + legend_w + 40
+    total_h = max(gh + 60, len(counts) * 34 + 120)
+
+    sheet = Image.new("RGB", (total_w, total_h), (255, 255, 255))
+    sheet.paste(grid_img, (20, 40))
 
     draw = ImageDraw.Draw(sheet)
-    font = ImageFont.load_default()
-    lx = grid_img.width + 40
-    ly = 20
+    lx = gw + 40
+    draw.text((lx, 20), "LISTA DE CORES E QUANTIDADES", fill=(20, 20, 20))
+    draw.line([(lx, 42), (total_w - 20, 42)], fill=(180, 180, 180), width=2)
 
-    draw.text((lx, ly), f"LISTA DE MATERIAIS (Total: {sum(counts.values())})", fill=(20, 20, 20), font=font)
-    ly += 28
-
+    y_cursor = 56
+    total_beads = 0
     for code, qty in sorted(counts.items()):
-        c = palette_map.get(code, {"name": code, "r": 200, "g": 200, "b": 200})
-        draw.rectangle([lx, ly, lx + 20, ly + 20], fill=(c["r"], c["g"], c["b"]), outline=(50, 50, 50))
-        draw.text((lx + 28, ly + 4), f"{code} - {c['name']}: {qty} un.", fill=(30, 30, 30), font=font)
-        ly += 28
+        c_info = palette_map.get(code, {"name": "Desconhecida", "r": 120, "g": 120, "b": 120})
+        rgb = (c_info["r"], c_info["g"], c_info["b"])
+        draw.rectangle([lx, y_cursor, lx + 22, y_cursor + 22], fill=rgb, outline=(50, 50, 50))
+        draw.text((lx + 32, y_cursor + 4), f"{code} - {c_info['name']}: {qty} un.", fill=(30, 30, 30))
+        y_cursor += 32
+        total_beads += qty
 
+    draw.line([(lx, y_cursor + 6), (total_w - 20, y_cursor + 6)], fill=(180, 180, 180), width=2)
+    draw.text((lx, y_cursor + 16), f"TOTAL DE BEADS: {total_beads} pecas", fill=(0, 0, 0))
     return sheet
