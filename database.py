@@ -4,7 +4,39 @@ from psycopg2.extras import RealDictCursor
 import json
 import hashlib
 import os
-from datetime import datetime
+from datetime import datetime, date
+
+RANKS = [
+    (0, "Aprendiz de Pino", "🌱"),
+    (250, "Artesão de Beads", "🎨"),
+    (700, "Mestre do Ferro", "🔥"),
+    (1500, "Arquiteto Pixel", "💎"),
+    (3000, "Grão-Mestre Hama", "👑"),
+]
+
+DAILY_MISSIONS_CATALOG = [
+    {"key": "create_grid", "title": "Gerar ou editar um molde no Estúdio", "xp": 40},
+    {"key": "social_interact", "title": "Curtir ou comentar uma arte na Comunidade", "xp": 35},
+    {"key": "publish_or_save", "title": "Salvar um projeto ou publicar na Comunidade", "xp": 60},
+]
+
+def get_rank_info(xp):
+    level = (xp // 100) + 1
+    current_rank = RANKS[0]
+    next_rank_xp = None
+    for idx, (req_xp, title, icon) in enumerate(RANKS):
+        if xp >= req_xp:
+            current_rank = (req_xp, title, icon)
+            if idx + 1 < len(RANKS):
+                next_rank_xp = RANKS[idx + 1][0]
+            else:
+                next_rank_xp = None
+    return {
+        "level": level,
+        "title": current_rank[1],
+        "icon": current_rank[2],
+        "next_rank_xp": next_rank_xp
+    }
 
 def get_connection():
     return psycopg2.connect(st.secrets["DATABASE_URL"], cursor_factory=RealDictCursor)
@@ -29,6 +61,9 @@ def init_db():
             name TEXT NOT NULL,
             email TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
+            bio TEXT DEFAULT 'Apaixonado(a) por Hama Beads e Pixel Art!',
+            avatar_color TEXT DEFAULT '#FF4B4B',
+            xp INTEGER DEFAULT 0,
             created_at TEXT NOT NULL
         )
     """)
@@ -74,6 +109,47 @@ def init_db():
         )
     """)
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS community_posts (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            description TEXT,
+            width INTEGER NOT NULL,
+            height INTEGER NOT NULL,
+            grid_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS post_likes (
+            post_id INTEGER REFERENCES community_posts(id) ON DELETE CASCADE,
+            user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            PRIMARY KEY (post_id, user_id)
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS post_comments (
+            id SERIAL PRIMARY KEY,
+            post_id INTEGER REFERENCES community_posts(id) ON DELETE CASCADE,
+            user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS daily_missions (
+            user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            mission_date TEXT NOT NULL,
+            mission_key TEXT NOT NULL,
+            completed INTEGER DEFAULT 0,
+            PRIMARY KEY (user_id, mission_date, mission_key)
+        )
+    """)
+
     conn.commit()
     cur.close()
     conn.close()
@@ -113,14 +189,16 @@ def _seed_user_palette(cur, user_id):
         initial_colors
     )
 
-def register_user(name, email, password):
+def register_user(name, email, password, avatar_color="#FF4B4B"):
     conn = get_connection()
     cur = conn.cursor()
     clean_email = email.strip().lower()
     try:
         cur.execute(
-            "INSERT INTO users (name, email, password_hash, created_at) VALUES (%s, %s, %s, %s) RETURNING id, name, email",
-            (name.strip(), clean_email, _hash_password(password), datetime.now().strftime("%Y-%m-%d %H:%M"))
+            """INSERT INTO users (name, email, password_hash, avatar_color, xp, created_at)
+               VALUES (%s, %s, %s, %s, 50, %s)
+               RETURNING id, name, email, bio, avatar_color, xp, created_at""",
+            (name.strip(), clean_email, _hash_password(password), avatar_color, datetime.now().strftime("%Y-%m-%d %H:%M"))
         )
         user = dict(cur.fetchone())
         _seed_user_palette(cur, user["id"])
@@ -136,14 +214,198 @@ def register_user(name, email, password):
 def authenticate_user(email, password):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT id, name, email, password_hash FROM users WHERE email = %s", (email.strip().lower(),))
+    cur.execute("SELECT * FROM users WHERE email = %s", (email.strip().lower(),))
     row = cur.fetchone()
     cur.close()
     conn.close()
     if row and _verify_password(row["password_hash"], password):
-        return {"id": row["id"], "name": row["name"], "email": row["email"]}
+        user = dict(row)
+        user.pop("password_hash", None)
+        return user
     return None
 
+def get_user_profile(user_id):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id, name, email, bio, avatar_color, xp, created_at FROM users WHERE id = %s", (user_id,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    return dict(row) if row else None
+
+def get_all_users():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id, name, bio, avatar_color, xp, created_at FROM users ORDER BY xp DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    cur.close()
+    conn.close()
+    return rows
+
+def update_user_profile(user_id, name, bio, avatar_color):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE users SET name = %s, bio = %s, avatar_color = %s WHERE id = %s",
+        (name.strip(), bio.strip(), avatar_color, user_id)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def add_xp(user_id, amount):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE users SET xp = COALESCE(xp, 0) + %s WHERE id = %s RETURNING xp", (int(amount), user_id))
+    new_xp = cur.fetchone()["xp"]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return new_xp
+
+# --- MISSÕES DIÁRIAS ---
+def get_daily_missions_status(user_id):
+    today = date.today().isoformat()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT mission_key, completed FROM daily_missions WHERE user_id = %s AND mission_date = %s",
+        (user_id, today)
+    )
+    done_map = {r["mission_key"]: r["completed"] for r in cur.fetchall()}
+    cur.close()
+    conn.close()
+
+    result = []
+    for m in DAILY_MISSIONS_CATALOG:
+        result.append({
+            **m,
+            "completed": bool(done_map.get(m["key"], 0))
+        })
+    return result
+
+def complete_daily_mission(user_id, mission_key):
+    today = date.today().isoformat()
+    mission = next((m for m in DAILY_MISSIONS_CATALOG if m["key"] == mission_key), None)
+    if not mission:
+        return False
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT completed FROM daily_missions WHERE user_id = %s AND mission_date = %s AND mission_key = %s",
+        (user_id, today, mission_key)
+    )
+    row = cur.fetchone()
+    if row and row["completed"] == 1:
+        cur.close()
+        conn.close()
+        return False
+
+    cur.execute(
+        """INSERT INTO daily_missions (user_id, mission_date, mission_key, completed)
+           VALUES (%s, %s, %s, 1)
+           ON CONFLICT (user_id, mission_date, mission_key) DO UPDATE SET completed = 1""",
+        (user_id, today, mission_key)
+    )
+    cur.execute("UPDATE users SET xp = COALESCE(xp, 0) + %s WHERE id = %s", (mission["xp"], user_id))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return True
+
+# --- COMUNIDADE (POSTS, LIKES, COMENTÁRIOS) ---
+def publish_community_post(user_id, title, description, width, height, grid):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        """INSERT INTO community_posts (user_id, title, description, width, height, grid_json, created_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+        (user_id, title.strip(), description.strip(), width, height, json.dumps(grid), datetime.now().strftime("%Y-%m-%d %H:%M"))
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+    add_xp(user_id, 100)
+    complete_daily_mission(user_id, "publish_or_save")
+
+def get_community_posts(current_user_id, author_id=None):
+    conn = get_connection()
+    cur = conn.cursor()
+    params = [current_user_id]
+    where_clause = ""
+    if author_id is not None:
+        where_clause = "WHERE cp.user_id = %s"
+        params.append(author_id)
+
+    query = f"""
+        SELECT cp.*, u.name as author_name, u.avatar_color as author_color, u.xp as author_xp,
+               (SELECT COUNT(*) FROM post_likes pl WHERE pl.post_id = cp.id) as likes_count,
+               (SELECT COUNT(*) FROM post_likes pl WHERE pl.post_id = cp.id AND pl.user_id = %s) as user_liked
+        FROM community_posts cp
+        JOIN users u ON cp.user_id = u.id
+        {where_clause}
+        ORDER BY cp.id DESC
+    """
+    cur.execute(query, tuple(params))
+    posts = [dict(r) for r in cur.fetchall()]
+
+    for p in posts:
+        p["grid"] = json.loads(p["grid_json"])
+        cur.execute("""
+            SELECT pc.*, u.name as author_name, u.xp as author_xp
+            FROM post_comments pc
+            JOIN users u ON pc.user_id = u.id
+            WHERE pc.post_id = %s
+            ORDER BY pc.id ASC
+        """, (p["id"],))
+        p["comments"] = [dict(c) for c in cur.fetchall()]
+
+    cur.close()
+    conn.close()
+    return posts
+
+def toggle_post_like(post_id, user_id, author_id):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT 1 FROM post_likes WHERE post_id = %s AND user_id = %s", (post_id, user_id))
+    exists = cur.fetchone()
+    if exists:
+        cur.execute("DELETE FROM post_likes WHERE post_id = %s AND user_id = %s", (post_id, user_id))
+        conn.commit()
+        cur.close()
+        conn.close()
+    else:
+        cur.execute("INSERT INTO post_likes (post_id, user_id) VALUES (%s, %s)", (post_id, user_id))
+        conn.commit()
+        cur.close()
+        conn.close()
+        if author_id != user_id:
+            add_xp(author_id, 15)
+        complete_daily_mission(user_id, "social_interact")
+
+def add_post_comment(post_id, user_id, content):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO post_comments (post_id, user_id, content, created_at) VALUES (%s, %s, %s, %s)",
+        (post_id, user_id, content.strip(), datetime.now().strftime("%Y-%m-%d %H:%M"))
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+    add_xp(user_id, 10)
+    complete_daily_mission(user_id, "social_interact")
+
+def delete_community_post(post_id, user_id):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM community_posts WHERE id = %s AND user_id = %s", (post_id, user_id))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+# --- PALETA, ESTOQUE, PROJETOS E PEDIDOS ---
 def get_palette(user_id, only_in_stock=False):
     conn = get_connection()
     cur = conn.cursor()
@@ -202,6 +464,8 @@ def save_project(user_id, name, width, height, grid, estimated_price):
     conn.commit()
     cur.close()
     conn.close()
+    add_xp(user_id, 30)
+    complete_daily_mission(user_id, "publish_or_save")
 
 def get_projects(user_id):
     conn = get_connection()

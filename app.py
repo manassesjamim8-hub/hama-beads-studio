@@ -10,34 +10,92 @@ import image_processor as img_proc
 import grid_logic as gl
 import pricing
 
-st.set_page_config(page_title="Hama Beads Studio", layout="wide")
+st.set_page_config(page_title="Hama Beads Studio", page_icon="🎨", layout="wide")
 db.init_db()
 
+# CSS Global + Estilização Temática
 st.markdown("""
     <style>
     img {
         max-width: 100% !important;
         height: auto !important;
     }
+    .bead-hero {
+        background: linear-gradient(135deg, #FF6B6B 0%, #FFD93D 35%, #6BCB77 70%, #4D96FF 100%);
+        padding: 4px;
+        border-radius: 18px;
+        margin-bottom: 20px;
+    }
+    .bead-hero-inner {
+        background-color: #161822;
+        color: #FFFFFF;
+        padding: 24px 28px;
+        border-radius: 15px;
+        text-align: center;
+    }
+    .bead-dots {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        margin-bottom: 12px;
+    }
+    .bead-dot {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 4px solid currentColor;
+        display: inline-block;
+    }
+    .rank-badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-weight: 700;
+        font-size: 0.85rem;
+        background: linear-gradient(90deg, #4D96FF, #9B5DE5);
+        color: white;
+    }
+    .profile-card {
+        border: 1px solid rgba(150,150,150,0.25);
+        border-radius: 14px;
+        padding: 18px;
+        margin-bottom: 16px;
+    }
     </style>
 """, unsafe_allow_html=True)
 
-# --- TELA DE LOGIN / CADASTRO ---
+# --- TELA DE LOGIN / CADASTRO TEMÁTICA ---
 if "user" not in st.session_state:
     st.session_state.user = None
 
 if st.session_state.user is None:
-    col_l, col_m, col_r = st.columns([1, 1.4, 1])
+    col_l, col_m, col_r = st.columns([1, 1.5, 1])
     with col_m:
-        st.title("Hama Beads Studio")
-        st.caption("Plataforma de criação de moldes, controle de estoque e precificação.")
-        tab_login, tab_register = st.tabs(["Entrar", "Criar Conta Gratuita"])
+        st.markdown("""
+            <div class="bead-hero">
+                <div class="bead-hero-inner">
+                    <div class="bead-dots">
+                        <span class="bead-dot" style="color:#FF6B6B;"></span>
+                        <span class="bead-dot" style="color:#FFD93D;"></span>
+                        <span class="bead-dot" style="color:#6BCB77;"></span>
+                        <span class="bead-dot" style="color:#4D96FF;"></span>
+                        <span class="bead-dot" style="color:#C77DFF;"></span>
+                    </div>
+                    <h1 style="margin:0; font-size:2.1rem; letter-spacing:1px;">HAMA BEADS STUDIO</h1>
+                    <p style="margin:8px 0 0 0; color:#CBD5E1; font-size:0.95rem;">
+                        Crie moldes pixel-art, gerencie seu estoque, evolua sua patente e compartilhe suas artes com a comunidade!
+                    </p>
+                </div>
+            </div>
+        """, unsafe_allow_html=True)
+
+        tab_login, tab_register = st.tabs(["🔑 Entrar no Ateliê", "✨ Criar Conta Gratuita"])
 
         with tab_login:
             with st.form("login_form"):
-                l_email = st.text_input("E-mail")
-                l_pass = st.text_input("Senha", type="password")
-                if st.form_submit_button("Entrar no Ateliê", type="primary", use_container_width=True):
+                l_email = st.text_input("E-mail", placeholder="voce@exemplo.com")
+                l_pass = st.text_input("Senha", type="password", placeholder="••••••••")
+                if st.form_submit_button("Entrar Agora", type="primary", use_container_width=True):
                     user = db.authenticate_user(l_email, l_pass)
                     if user:
                         st.session_state.user = user
@@ -47,14 +105,15 @@ if st.session_state.user is None:
 
         with tab_register:
             with st.form("register_form"):
-                r_name = st.text_input("Seu Nome ou Nome do Ateliê")
-                r_email = st.text_input("E-mail")
+                r_name = st.text_input("Nome de Artesão ou Ateliê", placeholder="Ex: Pixel da Bia")
+                r_email = st.text_input("E-mail", placeholder="voce@exemplo.com")
+                r_color = st.color_picker("Cor do seu Avatar", "#FF4B4B")
                 r_pass = st.text_input("Crie uma Senha (mín. 6 caracteres)", type="password")
-                if st.form_submit_button("Criar Minha Conta", type="primary", use_container_width=True):
+                if st.form_submit_button("Começar Minha Jornada (+50 XP Bônus)", type="primary", use_container_width=True):
                     if not r_name.strip() or not r_email.strip() or len(r_pass) < 6:
                         st.error("Preencha todos os campos e use uma senha com pelo menos 6 caracteres.")
                     else:
-                        ok, res = db.register_user(r_name, r_email, r_pass)
+                        ok, res = db.register_user(r_name, r_email, r_pass, r_color)
                         if ok:
                             st.session_state.user = res
                             st.rerun()
@@ -62,9 +121,11 @@ if st.session_state.user is None:
                             st.error(res)
     st.stop()
 
-# --- ÁREA LOGADA DO USUÁRIO ---
-current_user = st.session_state.user
-uid = current_user["id"]
+# --- ÁREA LOGADA ---
+uid = st.session_state.user["id"]
+current_user = db.get_user_profile(uid)
+st.session_state.user = current_user
+rank_info = db.get_rank_info(current_user["xp"])
 
 if "grid" not in st.session_state:
     st.session_state.grid = [[None for _ in range(29)] for _ in range(29)]
@@ -74,6 +135,8 @@ if "last_click" not in st.session_state:
     st.session_state.last_click = None
 if "active_color_idx" not in st.session_state:
     st.session_state.active_color_idx = 0
+if "viewing_profile_id" not in st.session_state:
+    st.session_state.viewing_profile_id = uid
 
 def push_history():
     st.session_state.history.append(copy.deepcopy(st.session_state.grid))
@@ -87,21 +150,41 @@ def hex_to_rgb(hex_str):
 palette_list = db.get_palette(uid)
 palette_map = {c["code"]: c for c in palette_list}
 
-top_c1, top_c2 = st.columns([4, 1])
-top_c1.title(f"Hama Beads Studio — {current_user['name']}")
-if top_c2.button("Sair da Conta", use_container_width=True):
-    for key in ["user", "grid", "history", "last_click", "active_color_idx"]:
-        st.session_state.pop(key, None)
-    st.rerun()
+# --- CABEÇALHO SUPERIOR COM PATENTE E XP ---
+h_c1, h_c2, h_c3 = st.columns([3, 2, 1])
+with h_c1:
+    st.markdown(
+        f"<h2 style='margin-bottom:2px;'>🎨 Hama Beads Studio</h2>"
+        f"<span class='rank-badge'>{rank_info['icon']} {rank_info['title']} • Nível {rank_info['level']} ({current_user['xp']} XP)</span>",
+        unsafe_allow_html=True
+    )
+with h_c2:
+    if rank_info["next_rank_xp"]:
+        prog = min(1.0, current_user["xp"] / rank_info["next_rank_xp"])
+        st.caption(f"Próxima patente: {current_user['xp']} / {rank_info['next_rank_xp']} XP")
+        st.progress(prog)
+    else:
+        st.caption("Patente Máxima Alcançada! 👑")
+        st.progress(1.0)
+with h_c3:
+    if st.button("Sair", use_container_width=True):
+        for key in ["user", "grid", "history", "last_click", "active_color_idx", "viewing_profile_id"]:
+            st.session_state.pop(key, None)
+        st.rerun()
 
-tab_studio, tab_bom, tab_stock, tab_orders = st.tabs([
-    "1. Conversor & Editor Interativo",
-    "2. Materiais & Folha de Molde",
-    "3. Paleta & Estoque",
-    "4. Precificação & Encomendas"
+# --- NAVEGAÇÃO PRINCIPAL ---
+tab_studio, tab_community, tab_profile, tab_bom, tab_stock, tab_orders = st.tabs([
+    "🎨 Estúdio & Editor",
+    "🌐 Comunidade & Feed",
+    "👤 Perfil & Missões",
+    "📋 Lista de Materiais",
+    "📦 Paleta & Estoque",
+    "💰 Preços & Pedidos"
 ])
 
-# ABA 1: CONVERSOR E EDITOR
+# ==============================================================================
+# ABA 1: CONVERSOR E EDITOR INTERATIVO (CORRIGIDO PARA CABER NA TELA DO PC)
+# ==============================================================================
 with tab_studio:
     col_tools, col_canvas = st.columns([1, 2.2])
 
@@ -130,7 +213,7 @@ with tab_studio:
         remove_bg = st.checkbox("Remover fundo branco automaticamente", value=True)
         white_thresh = 240
         if remove_bg:
-            white_thresh = st.slider("Sensibilidade do branco (menor = remove mais tons claros)", 200, 255, 240)
+            white_thresh = st.slider("Sensibilidade do branco", 200, 255, 240)
 
         only_stock = st.checkbox("Usar apenas cores com saldo em estoque", value=False)
 
@@ -150,6 +233,7 @@ with tab_studio:
                 )
                 st.session_state.grid = new_grid
                 st.session_state.last_click = None
+                db.complete_daily_mission(uid, "create_grid")
                 st.success(f"Grade gerada: {w}×{h} pinos!")
 
         with st.expander("Nova Grade Vazia"):
@@ -162,7 +246,7 @@ with tab_studio:
 
         st.divider()
         st.subheader("Pincel & Ferramentas")
-        tool_mode = st.radio("Ação ao clicar na grade:", ["Pintar", "Apagar", "Conta-gotas"], horizontal=True)
+        tool_mode = st.radio("Ação ao clicar:", ["Pintar", "Apagar", "Conta-gotas"], horizontal=True)
 
         color_labels = [f"{c['code']} - {c['name']}" for c in palette_list]
         selected_label = st.selectbox(
@@ -176,12 +260,12 @@ with tab_studio:
 
         st.markdown(
             f"<div style='background-color:rgb({sel_info['r']},{sel_info['g']},{sel_info['b']}); "
-            f"height:28px; border-radius:6px; border:1px solid #888; margin-bottom:10px;'></div>",
+            f"height:26px; border-radius:6px; border:1px solid #888; margin-bottom:10px;'></div>",
             unsafe_allow_html=True
         )
 
         c_u1, c_u2 = st.columns(2)
-        if c_u1.button("Desfazer (Undo)", disabled=(len(st.session_state.history) == 0), use_container_width=True):
+        if c_u1.button("Desfazer", disabled=(len(st.session_state.history) == 0), use_container_width=True):
             st.session_state.grid = st.session_state.history.pop()
             st.session_state.last_click = None
             st.rerun()
@@ -207,9 +291,19 @@ with tab_studio:
         m1.metric("Total de Peças", f"{total_pieces} beads", f"Grade: {w_curr} × {h_curr} pinos")
         m2.metric("Tamanho Real Estimado", f"{width_cm:.1f} × {height_cm:.1f} cm", f"Bead {'Midi' if bead_size_mm == 5.0 else 'Mini'}")
 
-        st.caption("Toque ou clique sobre qualquer célula abaixo para pintar, apagar ou capturar a cor.")
+        # Ajuste inteligente de zoom para a grade caber inteira na altura E largura da tela
+        zoom_mode = st.select_slider(
+            "Zoom da Grade",
+            options=["Ajustar à Tela", "Médio", "Detalhe"],
+            value="Ajustar à Tela"
+        )
+        if zoom_mode == "Ajustar à Tela":
+            cell_px = max(8, min(22, 560 // max(w_curr, h_curr, 1)))
+        elif zoom_mode == "Médio":
+            cell_px = max(12, min(26, 760 // max(w_curr, h_curr, 1)))
+        else:
+            cell_px = 24
 
-        cell_px = max(14, min(26, 680 // max(w_curr, 1)))
         preview_img = gl.render_grid_image(
             st.session_state.grid,
             palette_map,
@@ -219,7 +313,8 @@ with tab_studio:
             show_codes=show_codes_canvas
         )
 
-        coords = streamlit_image_coordinates(preview_img, key="interactive_board", use_column_width=True)
+        # use_column_width=False garante que a altura calculada não estique e não corte no PC
+        coords = streamlit_image_coordinates(preview_img, key="interactive_board", use_column_width=False)
 
         if coords is not None:
             click_tuple = (coords["x"], coords["y"])
@@ -242,9 +337,198 @@ with tab_studio:
                         if st.session_state.grid[gy][gx] != new_val:
                             push_history()
                             st.session_state.grid[gy][gx] = new_val
+                            db.complete_daily_mission(uid, "create_grid")
                             st.rerun()
 
-# ABA 2: MATERIAIS & FOLHA DE MOLDE
+# ==============================================================================
+# ABA 2: COMUNIDADE, PUBLICAÇÃO, LIKES E COMENTÁRIOS
+# ==============================================================================
+with tab_community:
+    col_pub, col_feed = st.columns([1, 2])
+
+    with col_pub:
+        st.subheader("📤 Publicar Trabalho Atual")
+        st.caption("Publique o molde que está aberto no seu Estúdio para ganhar **+100 XP** e receber curtidas da comunidade!")
+        with st.form("publish_post_form"):
+            post_title = st.text_input("Título da Arte", placeholder="Ex: Scooby-Doo Pixel Art")
+            post_desc = st.text_area("Descrição / Dicas de Montagem", placeholder="Feito com 2 placas Midi...")
+            if st.form_submit_button("Publicar na Comunidade (+100 XP)", type="primary", use_container_width=True):
+                total_b = sum(gl.count_beads(st.session_state.grid).values())
+                if not post_title.strip():
+                    st.error("Dê um título para a sua publicação.")
+                elif total_b == 0:
+                    st.error("Sua grade atual está vazia! Crie ou converta uma arte primeiro.")
+                else:
+                    h_g = len(st.session_state.grid)
+                    w_g = len(st.session_state.grid[0])
+                    db.publish_community_post(uid, post_title, post_desc, w_g, h_g, st.session_state.grid)
+                    st.success("Arte publicada com sucesso! +100 XP ganhos!")
+                    st.rerun()
+
+        st.divider()
+        st.subheader("🏆 Ranking de Artesãos")
+        all_users = db.get_all_users()
+        for idx, u in enumerate(all_users[:10], start=1):
+            u_rank = db.get_rank_info(u["xp"])
+            c_u1, c_u2 = st.columns([3, 1.3])
+            c_u1.markdown(f"**#{idx} {u['name']}** — {u_rank['icon']} {u_rank['title']} (`{u['xp']} XP`)")
+            if c_u2.button("Ver Perfil", key=f"rank_prof_{u['id']}", use_container_width=True):
+                st.session_state.viewing_profile_id = u["id"]
+                st.info(f"Abra a aba **👤 Perfil & Missões** para ver o perfil de **{u['name']}**!")
+
+    with col_feed:
+        st.subheader("🌟 Galeria da Comunidade")
+        posts = db.get_community_posts(uid)
+
+        if not posts:
+            st.info("Ainda não há trabalhos publicados. Seja o primeiro a publicar sua arte ao lado!")
+        else:
+            for post in posts:
+                author_rank = db.get_rank_info(post["author_xp"])
+                with st.container(border=True):
+                    p_top1, p_top2 = st.columns([3.5, 1.5])
+                    with p_top1:
+                        st.markdown(
+                            f"<span style='display:inline-block; width:12px; height:12px; border-radius:50%; background:{post['author_color']}; margin-right:6px;'></span>"
+                            f"<strong>{post['author_name']}</strong> • <span class='rank-badge'>{author_rank['icon']} {author_rank['title']}</span>",
+                            unsafe_allow_html=True
+                        )
+                        st.markdown(f"### {post['title']}")
+                        if post["description"]:
+                            st.write(post["description"])
+                        st.caption(f"Tamanho: {post['width']}×{post['height']} pinos • Publicado em {post['created_at']}")
+
+                    with p_top2:
+                        if st.button("👤 Visitar Perfil", key=f"vis_{post['id']}", use_container_width=True):
+                            st.session_state.viewing_profile_id = post["user_id"]
+                            st.toast(f"Perfil de {post['author_name']} selecionado! Clique na aba '👤 Perfil & Missões'.")
+
+                        if st.button("📥 Abrir no Editor", key=f"imp_{post['id']}", use_container_width=True):
+                            push_history()
+                            st.session_state.grid = post["grid"]
+                            st.session_state.last_click = None
+                            st.toast(f"Molde '{post['title']}' carregado no seu Estúdio!")
+
+                    # Renderizar prévia da arte postada
+                    thumb_cell = max(6, min(14, 380 // max(post["width"], post["height"], 1)))
+                    post_img = gl.render_grid_image(post["grid"], palette_map, mode="beads", cell_size=thumb_cell, show_guides=False)
+                    st.image(post_img)
+
+                    # Botões de Like e Excluir
+                    act1, act2, act3 = st.columns([1.2, 2, 1])
+                    like_label = f"❤️ Curtido ({post['likes_count']})" if post["user_liked"] else f"🤍 Curtir ({post['likes_count']})"
+                    if act1.button(like_label, key=f"like_{post['id']}", use_container_width=True):
+                        db.toggle_post_like(post["id"], uid, post["user_id"])
+                        st.rerun()
+
+                    if post["user_id"] == uid:
+                        if act3.button("🗑️ Excluir", key=f"del_post_{post['id']}", use_container_width=True):
+                            db.delete_community_post(post["id"], uid)
+                            st.rerun()
+
+                    # Comentários
+                    with st.expander(f"💬 Comentários ({len(post['comments'])})"):
+                        for comm in post["comments"]:
+                            c_rank = db.get_rank_info(comm["author_xp"])
+                            st.markdown(f"**{comm['author_name']}** ({c_rank['icon']} {c_rank['title']}): {comm['content']}")
+
+                        with st.form(f"comm_form_{post['id']}", clear_on_submit=True):
+                            c_col1, c_col2 = st.columns([4, 1])
+                            new_comm = c_col1.text_input("Escreva um comentário...", label_visibility="collapsed", placeholder="Ficou incrível!")
+                            if c_col2.form_submit_button("Enviar", use_container_width=True):
+                                if new_comm.strip():
+                                    db.add_post_comment(post["id"], uid, new_comm)
+                                    st.rerun()
+
+# ==============================================================================
+# ABA 3: PERFIL PÚBLICO VISITÁVEL, PATENTES & MISSÕES DIÁRIAS
+# ==============================================================================
+with tab_profile:
+    all_users = db.get_all_users()
+    user_options = {f"{u['name']} ({db.get_rank_info(u['xp'])['icon']} {db.get_rank_info(u['xp'])['title']})": u["id"] for u in all_users}
+
+    sel_col1, sel_col2 = st.columns([3, 1])
+    default_idx = 0
+    ids_list = list(user_options.values())
+    if st.session_state.viewing_profile_id in ids_list:
+        default_idx = ids_list.index(st.session_state.viewing_profile_id)
+
+    chosen_label = sel_col1.selectbox("Selecionar Perfil para Visitar:", list(user_options.keys()), index=default_idx)
+    st.session_state.viewing_profile_id = user_options[chosen_label]
+
+    if sel_col2.button("Voltar ao Meu Perfil", use_container_width=True):
+        st.session_state.viewing_profile_id = uid
+        st.rerun()
+
+    viewed_user = db.get_user_profile(st.session_state.viewing_profile_id)
+    v_rank = db.get_rank_info(viewed_user["xp"])
+    is_own_profile = (viewed_user["id"] == uid)
+
+    st.markdown(f"""
+        <div class="profile-card">
+            <div style="display:flex; align-items:center; gap:16px;">
+                <div style="width:64px; height:64px; border-radius:50%; background:{viewed_user['avatar_color']};
+                            display:flex; align-items:center; justify-content:center; font-size:1.8rem; color:white; font-weight:bold;">
+                    {viewed_user['name'][0].upper()}
+                </div>
+                <div>
+                    <h2 style="margin:0;">{viewed_user['name']}</h2>
+                    <span class="rank-badge">{v_rank['icon']} {v_rank['title']} • Nível {v_rank['level']} • {viewed_user['xp']} XP</span>
+                    <p style="margin:8px 0 0 0;">{viewed_user['bio']}</p>
+                </div>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
+
+    col_p_left, col_p_right = st.columns([1.2, 2])
+
+    with col_p_left:
+        if is_own_profile:
+            st.subheader("🎯 Missões Diárias")
+            missions = db.get_daily_missions_status(uid)
+            for m in missions:
+                status_icon = "✅" if m["completed"] else "⬜"
+                st.markdown(f"{status_icon} **{m['title']}** — `+{m['xp']} XP`")
+
+            st.divider()
+            st.subheader("✏️ Editar Meu Perfil")
+            with st.form("edit_profile_form"):
+                new_name = st.text_input("Nome de Exibição", value=current_user["name"])
+                new_bio = st.text_area("Bio / Sobre meu Ateliê", value=current_user["bio"])
+                new_color = st.color_picker("Cor do Avatar", value=current_user["avatar_color"])
+                if st.form_submit_button("Salvar Perfil", use_container_width=True):
+                    if new_name.strip():
+                        db.update_user_profile(uid, new_name, new_bio, new_color)
+                        st.success("Perfil atualizado!")
+                        st.rerun()
+
+        st.subheader("🏅 Tabela de Patentes")
+        for req_xp, r_title, r_icon in db.RANKS:
+            unlocked = "✅" if viewed_user["xp"] >= req_xp else "🔒"
+            st.write(f"{unlocked} {r_icon} **{r_title}** — `{req_xp} XP`")
+
+    with col_p_right:
+        st.subheader(f"🖼️ Trabalhos Publicados por {viewed_user['name']}")
+        user_posts = db.get_community_posts(uid, author_id=viewed_user["id"])
+        if not user_posts:
+            st.info("Este usuário ainda não publicou nenhum trabalho na galeria.")
+        else:
+            for up in user_posts:
+                with st.container(border=True):
+                    st.markdown(f"#### {up['title']} — ❤️ {up['likes_count']} curtidas")
+                    if up["description"]:
+                        st.write(up["description"])
+                    t_cell = max(6, min(12, 320 // max(up["width"], up["height"], 1)))
+                    st.image(gl.render_grid_image(up["grid"], palette_map, mode="beads", cell_size=t_cell, show_guides=False))
+                    if st.button("📥 Abrir este Molde no Estúdio", key=f"prof_imp_{up['id']}"):
+                        push_history()
+                        st.session_state.grid = up["grid"]
+                        st.session_state.last_click = None
+                        st.success("Molde carregado na aba Estúdio!")
+
+# ==============================================================================
+# ABA 4: MATERIAIS & FOLHA DE MOLDE
+# ==============================================================================
 with tab_bom:
     st.subheader("Lista de Materiais e Conferência de Estoque")
     counts = gl.count_beads(st.session_state.grid)
@@ -301,7 +585,9 @@ with tab_bom:
         st.caption("Prévia da Folha de Montagem Exportável:")
         st.image(sheet_img, use_container_width=True)
 
-# ABA 3: PALETA & CONTROLE DE ESTOQUE
+# ==============================================================================
+# ABA 5: PALETA & ESTOQUE
+# ==============================================================================
 with tab_stock:
     low_stock = [c for c in palette_list if c["stock"] <= c["min_stock"]]
     if low_stock:
@@ -363,7 +649,9 @@ with tab_stock:
         ])
         st.dataframe(df_stock, use_container_width=True, hide_index=True)
 
-# ABA 4: PRECIFICAÇÃO, PROJETOS & ENCOMENDAS
+# ==============================================================================
+# ABA 6: PRECIFICAÇÃO, PROJETOS & ENCOMENDAS
+# ==============================================================================
 with tab_orders:
     col_o1, col_o2 = st.columns([1, 1.4])
 
@@ -385,20 +673,20 @@ with tab_orders:
         )
 
         st.divider()
-        st.subheader("Salvar Molde no Catálogo")
+        st.subheader("Salvar Molde Privado")
         proj_name = st.text_input("Nome do Projeto", placeholder="Ex: Chaveiro Pokébola")
-        if st.button("Salvar Projeto Atual", type="primary", use_container_width=True):
+        if st.button("Salvar Projeto Privado (+30 XP)", type="primary", use_container_width=True):
             if not proj_name.strip():
                 st.error("Digite um nome para o projeto.")
             else:
                 h = len(st.session_state.grid)
                 w = len(st.session_state.grid[0])
                 db.save_project(uid, proj_name.strip(), w, h, st.session_state.grid, res["final_price"])
-                st.success("Projeto salvo!")
+                st.success("Projeto salvo! +30 XP ganhos!")
                 st.rerun()
 
     with col_o2:
-        st.subheader("Catálogo de Projetos")
+        st.subheader("Meus Projetos Privados")
         projects = db.get_projects(uid)
         if projects:
             proj_dict = {f"#{p['id']} - {p['name']} ({p['width']}x{p['height']} | R$ {p['estimated_price']:.2f})": p for p in projects}
@@ -410,7 +698,7 @@ with tab_orders:
                 push_history()
                 st.session_state.grid = sel_p["grid"]
                 st.session_state.last_click = None
-                st.success(f"'{sel_p['name']}' carregado na Aba 1!")
+                st.success(f"'{sel_p['name']}' carregado no Estúdio!")
             if cp2.button("Excluir Projeto", use_container_width=True):
                 db.delete_project(uid, sel_p["id"])
                 st.rerun()
