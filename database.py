@@ -419,6 +419,18 @@ def get_palette(user_id, only_in_stock=False):
     conn.close()
     return rows
 
+def get_global_palette_map(user_id):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT DISTINCT ON (code) code, name, r, g, b FROM palette ORDER BY code, user_id")
+    global_map = {row["code"]: dict(row) for row in cur.fetchall()}
+    cur.execute("SELECT * FROM palette WHERE user_id = %s", (user_id,))
+    for row in cur.fetchall():
+        global_map[row["code"]] = dict(row)
+    cur.close()
+    conn.close()
+    return global_map
+
 def add_palette_color(user_id, code, name, r, g, b, stock, min_stock):
     conn = get_connection()
     cur = conn.cursor()

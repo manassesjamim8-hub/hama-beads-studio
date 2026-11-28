@@ -149,6 +149,7 @@ def hex_to_rgb(hex_str):
 
 palette_list = db.get_palette(uid)
 palette_map = {c["code"]: c for c in palette_list}
+global_palette_map = db.get_global_palette_map(uid)
 
 # --- CABEÇALHO SUPERIOR COM PATENTE E XP ---
 h_c1, h_c2, h_c3 = st.columns([3, 2, 1])
@@ -183,7 +184,7 @@ tab_studio, tab_community, tab_profile, tab_bom, tab_stock, tab_orders = st.tabs
 ])
 
 # ==============================================================================
-# ABA 1: CONVERSOR E EDITOR INTERATIVO (CORRIGIDO PARA CABER NA TELA DO PC)
+# ABA 1: CONVERSOR E EDITOR INTERATIVO
 # ==============================================================================
 with tab_studio:
     col_tools, col_canvas = st.columns([1, 2.2])
@@ -291,7 +292,6 @@ with tab_studio:
         m1.metric("Total de Peças", f"{total_pieces} beads", f"Grade: {w_curr} × {h_curr} pinos")
         m2.metric("Tamanho Real Estimado", f"{width_cm:.1f} × {height_cm:.1f} cm", f"Bead {'Midi' if bead_size_mm == 5.0 else 'Mini'}")
 
-        # Ajuste inteligente de zoom para a grade caber inteira na altura E largura da tela
         zoom_mode = st.select_slider(
             "Zoom da Grade",
             options=["Ajustar à Tela", "Médio", "Detalhe"],
@@ -313,7 +313,6 @@ with tab_studio:
             show_codes=show_codes_canvas
         )
 
-        # use_column_width=False garante que a altura calculada não estique e não corte no PC
         coords = streamlit_image_coordinates(preview_img, key="interactive_board", use_column_width=False)
 
         if coords is not None:
@@ -409,9 +408,9 @@ with tab_community:
                             st.session_state.last_click = None
                             st.toast(f"Molde '{post['title']}' carregado no seu Estúdio!")
 
-                    # Renderizar prévia da arte postada
+                    # Prévia em quadrados sólidos com paleta global para manter cores vivas e fiéis
                     thumb_cell = max(6, min(14, 380 // max(post["width"], post["height"], 1)))
-                    post_img = gl.render_grid_image(post["grid"], palette_map, mode="beads", cell_size=thumb_cell, show_guides=False)
+                    post_img = gl.render_grid_image(post["grid"], global_palette_map, mode="squares", cell_size=thumb_cell, show_guides=False)
                     st.image(post_img)
 
                     # Botões de Like e Excluir
@@ -519,7 +518,7 @@ with tab_profile:
                     if up["description"]:
                         st.write(up["description"])
                     t_cell = max(6, min(12, 320 // max(up["width"], up["height"], 1)))
-                    st.image(gl.render_grid_image(up["grid"], palette_map, mode="beads", cell_size=t_cell, show_guides=False))
+                    st.image(gl.render_grid_image(up["grid"], global_palette_map, mode="squares", cell_size=t_cell, show_guides=False))
                     if st.button("📥 Abrir este Molde no Estúdio", key=f"prof_imp_{up['id']}"):
                         push_history()
                         st.session_state.grid = up["grid"]
