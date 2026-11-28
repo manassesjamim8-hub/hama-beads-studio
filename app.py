@@ -13,7 +13,6 @@ import pricing
 st.set_page_config(page_title="Hama Beads Studio", layout="wide")
 db.init_db()
 
-# Ajuste responsivo para imagens não cortarem no celular
 st.markdown("""
     <style>
     img {
@@ -22,6 +21,50 @@ st.markdown("""
     }
     </style>
 """, unsafe_allow_html=True)
+
+# --- TELA DE LOGIN / CADASTRO ---
+if "user" not in st.session_state:
+    st.session_state.user = None
+
+if st.session_state.user is None:
+    col_l, col_m, col_r = st.columns([1, 1.4, 1])
+    with col_m:
+        st.title("Hama Beads Studio")
+        st.caption("Plataforma de criação de moldes, controle de estoque e precificação.")
+        tab_login, tab_register = st.tabs(["Entrar", "Criar Conta Gratuita"])
+
+        with tab_login:
+            with st.form("login_form"):
+                l_email = st.text_input("E-mail")
+                l_pass = st.text_input("Senha", type="password")
+                if st.form_submit_button("Entrar no Ateliê", type="primary", use_container_width=True):
+                    user = db.authenticate_user(l_email, l_pass)
+                    if user:
+                        st.session_state.user = user
+                        st.rerun()
+                    else:
+                        st.error("E-mail ou senha incorretos.")
+
+        with tab_register:
+            with st.form("register_form"):
+                r_name = st.text_input("Seu Nome ou Nome do Ateliê")
+                r_email = st.text_input("E-mail")
+                r_pass = st.text_input("Crie uma Senha (mín. 6 caracteres)", type="password")
+                if st.form_submit_button("Criar Minha Conta", type="primary", use_container_width=True):
+                    if not r_name.strip() or not r_email.strip() or len(r_pass) < 6:
+                        st.error("Preencha todos os campos e use uma senha com pelo menos 6 caracteres.")
+                    else:
+                        ok, res = db.register_user(r_name, r_email, r_pass)
+                        if ok:
+                            st.session_state.user = res
+                            st.rerun()
+                        else:
+                            st.error(res)
+    st.stop()
+
+# --- ÁREA LOGADA DO USUÁRIO ---
+current_user = st.session_state.user
+uid = current_user["id"]
 
 if "grid" not in st.session_state:
     st.session_state.grid = [[None for _ in range(29)] for _ in range(29)]
@@ -41,10 +84,15 @@ def hex_to_rgb(hex_str):
     hex_str = hex_str.lstrip("#")
     return tuple(int(hex_str[i:i+2], 16) for i in (0, 2, 4))
 
-palette_list = db.get_palette()
+palette_list = db.get_palette(uid)
 palette_map = {c["code"]: c for c in palette_list}
 
-st.title("Hama Beads Studio — Bancada & Gestão")
+top_c1, top_c2 = st.columns([4, 1])
+top_c1.title(f"Hama Beads Studio — {current_user['name']}")
+if top_c2.button("Sair da Conta", use_container_width=True):
+    for key in ["user", "grid", "history", "last_click", "active_color_idx"]:
+        st.session_state.pop(key, None)
+    st.rerun()
 
 tab_studio, tab_bom, tab_stock, tab_orders = st.tabs([
     "1. Conversor & Editor Interativo",
@@ -87,7 +135,7 @@ with tab_studio:
         only_stock = st.checkbox("Usar apenas cores com saldo em estoque", value=False)
 
         if st.button("Converter para Grade", type="primary", disabled=(uploaded is None), use_container_width=True):
-            active_palette = db.get_palette(only_in_stock=only_stock)
+            active_palette = db.get_palette(uid, only_in_stock=only_stock)
             if not active_palette:
                 st.error("Nenhuma cor disponível em estoque!")
             else:
@@ -232,7 +280,7 @@ with tab_bom:
         col_b1, col_b2 = st.columns(2)
         with col_b1:
             if st.button("Descontar Peças do Estoque (Produção Avulsa)", use_container_width=True):
-                db.deduct_stock_batch(counts)
+                db.deduct_stock_batch(uid, counts)
                 st.success("Estoque atualizado!")
                 st.rerun()
 
@@ -275,7 +323,7 @@ with tab_stock:
 
         if st.button("Salvar Saldo", use_container_width=True):
             new_val = (current_qty + qty_val) if op == "Adicionar (Compra)" else qty_val
-            db.update_stock(s_code, new_val)
+            db.update_stock(uid, s_code, new_val)
             st.success("Saldo atualizado!")
             st.rerun()
 
@@ -291,7 +339,7 @@ with tab_stock:
             if st.form_submit_button("Adicionar à Paleta", use_container_width=True):
                 if nc_code.strip() and nc_name.strip():
                     r, g, b = hex_to_rgb(nc_hex)
-                    ok, msg = db.add_palette_color(nc_code, nc_name, r, g, b, nc_stock, nc_min)
+                    ok, msg = db.add_palette_color(uid, nc_code, nc_name, r, g, b, nc_stock, nc_min)
                     if ok:
                         st.success(msg)
                         st.rerun()
@@ -345,13 +393,13 @@ with tab_orders:
             else:
                 h = len(st.session_state.grid)
                 w = len(st.session_state.grid[0])
-                db.save_project(proj_name.strip(), w, h, st.session_state.grid, res["final_price"])
+                db.save_project(uid, proj_name.strip(), w, h, st.session_state.grid, res["final_price"])
                 st.success("Projeto salvo!")
                 st.rerun()
 
     with col_o2:
         st.subheader("Catálogo de Projetos")
-        projects = db.get_projects()
+        projects = db.get_projects(uid)
         if projects:
             proj_dict = {f"#{p['id']} - {p['name']} ({p['width']}x{p['height']} | R$ {p['estimated_price']:.2f})": p for p in projects}
             sel_p_label = st.selectbox("Moldes Salvos", list(proj_dict.keys()))
@@ -364,7 +412,7 @@ with tab_orders:
                 st.session_state.last_click = None
                 st.success(f"'{sel_p['name']}' carregado na Aba 1!")
             if cp2.button("Excluir Projeto", use_container_width=True):
-                db.delete_project(sel_p["id"])
+                db.delete_project(uid, sel_p["id"])
                 st.rerun()
         else:
             st.caption("Nenhum projeto salvo ainda.")
@@ -386,14 +434,14 @@ with tab_orders:
 
             if st.form_submit_button("Criar Pedido", use_container_width=True):
                 if client.strip():
-                    db.create_order(client.strip(), proj_id, notes, price_charged)
+                    db.create_order(uid, client.strip(), proj_id, notes, price_charged)
                     st.success("Encomenda registrada!")
                     st.rerun()
                 else:
                     st.error("Informe o nome do cliente.")
 
         st.subheader("Pedidos")
-        orders = db.get_orders()
+        orders = db.get_orders(uid)
         for o in orders:
             badge = " (Estoque baixado)" if o["stock_deducted"] else ""
             with st.expander(f"#{o['id']} — {o['client_name']} | {o['status']} | R$ {o['price']:.2f}{badge}"):
@@ -407,10 +455,10 @@ with tab_orders:
                 if st.button("Atualizar Pedido", key=f"upd_{o['id']}"):
                     if new_st == "Em produção" and o["stock_deducted"] == 0 and o["grid_json"]:
                         grid_data = json.loads(o["grid_json"])
-                        db.deduct_stock_batch(gl.count_beads(grid_data))
-                        db.update_order_status(o["id"], new_st, mark_deducted=True)
+                        db.deduct_stock_batch(uid, gl.count_beads(grid_data))
+                        db.update_order_status(uid, o["id"], new_st, mark_deducted=True)
                         st.warning("Pedido em produção — peças descontadas automaticamente do estoque!")
                     else:
-                        db.update_order_status(o["id"], new_st)
+                        db.update_order_status(uid, o["id"], new_st)
                         st.success("Status atualizado!")
                     st.rerun()
