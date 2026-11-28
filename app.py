@@ -60,16 +60,31 @@ with tab_studio:
     with col_tools:
         st.subheader("Converter Imagem")
         uploaded = st.file_uploader("Imagem (PNG, JPG)", type=["png", "jpg", "jpeg"])
-        c_dim, c_mode = st.columns(2)
-        width_pins = c_dim.number_input("Largura (pinos)", min_value=5, max_value=116, value=29)
-        img_type = c_mode.selectbox("Tipo", ["pixel", "photo"], format_func=lambda x: "Pixel Art" if x == "pixel" else "Foto / Arte")
+
+        board_presets = {
+            "1 Placa (até 29 pinos — chaveiro/imã)": 29,
+            "2 Placas (até 58 pinos — peça média)": 58,
+            "3 Placas (até 87 pinos — quadro grande)": 87,
+            "4 Placas (até 116 pinos — painel máximo)": 116,
+            "Personalizado (digitar pinos)": 0
+        }
+        selected_preset = st.selectbox("Tamanho da Placa (lado maior)", list(board_presets.keys()))
+
+        if board_presets[selected_preset] == 0:
+            max_pins = st.number_input("Limite do lado maior (pinos)", min_value=5, max_value=116, value=40)
+        else:
+            max_pins = board_presets[selected_preset]
+
+        c_mode, c_bead = st.columns(2)
+        img_type = c_mode.selectbox("Estilo da Arte", ["pixel", "photo"], format_func=lambda x: "Pixel Art" if x == "pixel" else "Foto / Ilustração")
+        bead_size_mm = c_bead.selectbox("Tipo de Bead", [5.0, 2.5], format_func=lambda x: "Midi (5 mm)" if x == 5.0 else "Mini (2,5 mm)")
 
         remove_bg = st.checkbox("Remover fundo branco automaticamente", value=True)
         white_thresh = 240
         if remove_bg:
             white_thresh = st.slider("Sensibilidade do branco (menor = remove mais tons claros)", 200, 255, 240)
 
-        only_stock = st.checkbox("Restringir às cores com saldo em estoque", value=False)
+        only_stock = st.checkbox("Usar apenas cores com saldo em estoque", value=False)
 
         if st.button("Converter para Grade", type="primary", disabled=(uploaded is None), use_container_width=True):
             active_palette = db.get_palette(only_in_stock=only_stock)
@@ -79,7 +94,7 @@ with tab_studio:
                 push_history()
                 new_grid, w, h = img_proc.convert_image_to_grid(
                     uploaded,
-                    width_pins,
+                    max_pins,
                     active_palette,
                     img_type,
                     remove_white_bg=remove_bg,
@@ -90,8 +105,8 @@ with tab_studio:
                 st.success(f"Grade gerada: {w}×{h} pinos!")
 
         with st.expander("Nova Grade Vazia"):
-            nw = st.number_input("Largura", 5, 116, 29, key="nw")
-            nh = st.number_input("Altura", 5, 116, 29, key="nh")
+            nw = st.number_input("Largura (pinos)", 5, 116, 29, key="nw")
+            nh = st.number_input("Altura (pinos)", 5, 116, 29, key="nh")
             if st.button("Criar Grade Limpa", use_container_width=True):
                 push_history()
                 st.session_state.grid = [[None for _ in range(nw)] for _ in range(nh)]
@@ -137,7 +152,13 @@ with tab_studio:
         h_curr = len(st.session_state.grid)
         w_curr = len(st.session_state.grid[0])
 
-        st.metric("Total de Peças", f"{total_pieces} beads", f"Placa: {w_curr} × {h_curr} pinos")
+        width_cm = (w_curr * bead_size_mm) / 10.0
+        height_cm = (h_curr * bead_size_mm) / 10.0
+
+        m1, m2 = st.columns(2)
+        m1.metric("Total de Peças", f"{total_pieces} beads", f"Grade: {w_curr} × {h_curr} pinos")
+        m2.metric("Tamanho Real Estimado", f"{width_cm:.1f} × {height_cm:.1f} cm", f"Bead {'Midi' if bead_size_mm == 5.0 else 'Mini'}")
+
         st.caption("Toque ou clique sobre qualquer célula abaixo para pintar, apagar ou capturar a cor.")
 
         cell_px = max(14, min(26, 680 // max(w_curr, 1)))
@@ -150,7 +171,6 @@ with tab_studio:
             show_codes=show_codes_canvas
         )
 
-        # use_column_width=True ajusta a imagem à largura do celular e escala o clique automaticamente
         coords = streamlit_image_coordinates(preview_img, key="interactive_board", use_column_width=True)
 
         if coords is not None:

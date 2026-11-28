@@ -28,12 +28,17 @@ def _rgb_to_lab(rgb_array):
 
     return np.stack([L, a, b_lab], axis=-1)
 
-def convert_image_to_grid(uploaded_file, target_width, palette, resampling_mode="pixel", remove_white_bg=False, white_threshold=240):
+def convert_image_to_grid(uploaded_file, max_pins, palette, resampling_mode="pixel", remove_white_bg=False, white_threshold=240):
     img = Image.open(uploaded_file).convert("RGBA")
     orig_w, orig_h = img.size
 
-    aspect_ratio = orig_h / orig_w
-    target_height = max(1, round(target_width * aspect_ratio))
+    # Ajusta proporcionalmente pelo lado maior para caber no limite de placas
+    if orig_w >= orig_h:
+        target_width = max_pins
+        target_height = max(1, round(max_pins * (orig_h / orig_w)))
+    else:
+        target_height = max_pins
+        target_width = max(1, round(max_pins * (orig_w / orig_h)))
 
     resample = Image.Resampling.NEAREST if resampling_mode == "pixel" else Image.Resampling.BILINEAR
     img_small = img.resize((target_width, target_height), resample)
