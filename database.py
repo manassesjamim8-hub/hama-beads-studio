@@ -4,7 +4,8 @@ from psycopg2.extras import RealDictCursor
 import json
 import hashlib
 import os
-from datetime import datetime, date
+import secrets
+from datetime import datetime, date, timedelta
 
 RANKS = [
     (0, "Aprendiz de Pino", "🌱"),
@@ -50,11 +51,13 @@ DEFAULT_COLORS_SEED = [
     ("H48", "Rosa Pastel", 245, 180, 205, 150, 100),
 ]
 
+
 def get_default_palette():
     return [
         {"code": c[0], "name": c[1], "r": c[2], "g": c[3], "b": c[4], "stock": c[5], "min_stock": c[6]}
         for c in DEFAULT_COLORS_SEED
     ]
+
 
 def get_rank_info(xp):
     level = (xp // 100) + 1
@@ -74,8 +77,10 @@ def get_rank_info(xp):
         "next_rank_xp": next_rank_xp
     }
 
+
 def get_connection():
     return psycopg2.connect(st.secrets["DATABASE_URL"], cursor_factory=RealDictCursor)
+
 
 def _hash_password(password, salt=None):
     if salt is None:
@@ -83,9 +88,15 @@ def _hash_password(password, salt=None):
     pwd_hash = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100000).hex()
     return f"{salt}:{pwd_hash}"
 
+
 def _verify_password(stored_password, provided_password):
     salt, _ = stored_password.split(":")
     return _hash_password(provided_password, salt) == stored_password
+
+
+def _hash_token(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
 
 def init_db():
     conn = get_connection()
@@ -102,6 +113,15 @@ def init_db():
             avatar_base64 TEXT,
             xp INTEGER DEFAULT 0,
             created_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS user_sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            expires_at TIMESTAMP NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT NOW()
         )
     """)
 
@@ -194,12 +214,63 @@ def init_db():
     cur.close()
     conn.close()
 
+
+# --- SESSÕES PERSISTENTES (COOKIES) ---
+def create_session_token(user_id, days=30):
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = _hash_token(raw_token)
+    expires_at = datetime.now() + timedelta(days=days)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM user_sessions WHERE expires_at <= NOW()")
+    cur.execute(
+        "INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES (%s, %s, %s)",
+        (token_hash, user_id, expires_at)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+    return raw_token
+
+
+def get_user_by_session_token(raw_token):
+    if not raw_token:
+        return None
+    token_hash = _hash_token(raw_token)
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT u.id, u.name, u.email, u.bio, u.avatar_color, u.avatar_base64, u.xp, u.created_at
+        FROM user_sessions s
+        JOIN users u ON s.user_id = u.id
+        WHERE s.token_hash = %s AND s.expires_at > NOW()
+    """, (token_hash,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    return dict(row) if row else None
+
+
+def delete_session_token(raw_token):
+    if not raw_token:
+        return
+    token_hash = _hash_token(raw_token)
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM user_sessions WHERE token_hash = %s", (token_hash,))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
 def _seed_user_palette(cur, user_id):
     rows = [(user_id, *c) for c in DEFAULT_COLORS_SEED]
     cur.executemany(
         "INSERT INTO palette (user_id, code, name, r, g, b, stock, min_stock) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
         rows
     )
+
 
 def register_user(name, email, password, avatar_color="#FF4B4B"):
     conn = get_connection()
@@ -223,6 +294,7 @@ def register_user(name, email, password, avatar_color="#FF4B4B"):
         cur.close()
         conn.close()
 
+
 def authenticate_user(email, password):
     conn = get_connection()
     cur = conn.cursor()
@@ -236,6 +308,7 @@ def authenticate_user(email, password):
         return user
     return None
 
+
 def get_user_profile(user_id):
     conn = get_connection()
     cur = conn.cursor()
@@ -245,6 +318,7 @@ def get_user_profile(user_id):
     conn.close()
     return dict(row) if row else None
 
+
 def get_all_users():
     conn = get_connection()
     cur = conn.cursor()
@@ -253,6 +327,7 @@ def get_all_users():
     cur.close()
     conn.close()
     return rows
+
 
 def update_user_profile(user_id, name, bio, avatar_color, avatar_base64=None):
     conn = get_connection()
@@ -271,6 +346,7 @@ def update_user_profile(user_id, name, bio, avatar_color, avatar_base64=None):
     cur.close()
     conn.close()
 
+
 def add_xp(user_id, amount):
     conn = get_connection()
     cur = conn.cursor()
@@ -280,6 +356,7 @@ def add_xp(user_id, amount):
     cur.close()
     conn.close()
     return new_xp
+
 
 # --- MISSÕES DIÁRIAS ---
 def get_daily_missions_status(user_id):
@@ -301,6 +378,7 @@ def get_daily_missions_status(user_id):
             "completed": bool(done_map.get(m["key"], 0))
         })
     return result
+
 
 def complete_daily_mission(user_id, mission_key):
     if not user_id:
@@ -334,6 +412,7 @@ def complete_daily_mission(user_id, mission_key):
     conn.close()
     return True
 
+
 # --- COMUNIDADE ---
 def publish_community_post(user_id, title, description, width, height, grid, art_rank="Rank B", xp_reward=100):
     conn = get_connection()
@@ -349,6 +428,7 @@ def publish_community_post(user_id, title, description, width, height, grid, art
     add_xp(user_id, xp_reward)
     complete_daily_mission(user_id, "publish_or_save")
 
+
 def increment_post_views(post_ids):
     if not post_ids:
         return
@@ -358,6 +438,7 @@ def increment_post_views(post_ids):
     conn.commit()
     cur.close()
     conn.close()
+
 
 def get_community_posts(current_user_id=None, author_id=None, order_by="recent"):
     conn = get_connection()
@@ -402,6 +483,7 @@ def get_community_posts(current_user_id=None, author_id=None, order_by="recent")
     conn.close()
     return posts
 
+
 def toggle_post_like(post_id, user_id, author_id):
     conn = get_connection()
     cur = conn.cursor()
@@ -421,6 +503,7 @@ def toggle_post_like(post_id, user_id, author_id):
             add_xp(author_id, 15)
         complete_daily_mission(user_id, "social_interact")
 
+
 def add_post_comment(post_id, user_id, content):
     conn = get_connection()
     cur = conn.cursor()
@@ -434,6 +517,7 @@ def add_post_comment(post_id, user_id, content):
     add_xp(user_id, 10)
     complete_daily_mission(user_id, "social_interact")
 
+
 def delete_community_post(post_id, user_id):
     conn = get_connection()
     cur = conn.cursor()
@@ -441,6 +525,7 @@ def delete_community_post(post_id, user_id):
     conn.commit()
     cur.close()
     conn.close()
+
 
 # --- PALETA, ESTOQUE, PROJETOS E PEDIDOS ---
 def get_palette(user_id=None, only_in_stock=False):
@@ -458,6 +543,7 @@ def get_palette(user_id=None, only_in_stock=False):
     conn.close()
     return rows if rows else get_default_palette()
 
+
 def get_global_palette_map(user_id=None):
     global_map = {c["code"]: c for c in get_default_palette()}
     conn = get_connection()
@@ -472,6 +558,7 @@ def get_global_palette_map(user_id=None):
     cur.close()
     conn.close()
     return global_map
+
 
 def add_palette_color(user_id, code, name, r, g, b, stock, min_stock):
     conn = get_connection()
@@ -490,6 +577,7 @@ def add_palette_color(user_id, code, name, r, g, b, stock, min_stock):
         cur.close()
         conn.close()
 
+
 def update_stock(user_id, code, new_stock):
     conn = get_connection()
     cur = conn.cursor()
@@ -497,6 +585,7 @@ def update_stock(user_id, code, new_stock):
     conn.commit()
     cur.close()
     conn.close()
+
 
 def deduct_stock_batch(user_id, counts_dict):
     conn = get_connection()
@@ -507,6 +596,7 @@ def deduct_stock_batch(user_id, counts_dict):
     conn.commit()
     cur.close()
     conn.close()
+
 
 def save_project(user_id, name, width, height, grid, estimated_price):
     conn = get_connection()
@@ -521,6 +611,7 @@ def save_project(user_id, name, width, height, grid, estimated_price):
     add_xp(user_id, 30)
     complete_daily_mission(user_id, "publish_or_save")
 
+
 def get_projects(user_id):
     conn = get_connection()
     cur = conn.cursor()
@@ -532,6 +623,7 @@ def get_projects(user_id):
         r["grid"] = json.loads(r["grid_json"])
     return rows
 
+
 def delete_project(user_id, project_id):
     conn = get_connection()
     cur = conn.cursor()
@@ -539,6 +631,7 @@ def delete_project(user_id, project_id):
     conn.commit()
     cur.close()
     conn.close()
+
 
 def create_order(user_id, client_name, project_id, notes, price):
     conn = get_connection()
@@ -550,6 +643,7 @@ def create_order(user_id, client_name, project_id, notes, price):
     conn.commit()
     cur.close()
     conn.close()
+
 
 def get_orders(user_id):
     conn = get_connection()
@@ -566,6 +660,7 @@ def get_orders(user_id):
     cur.close()
     conn.close()
     return rows
+
 
 def update_order_status(user_id, order_id, new_status, mark_deducted=False):
     conn = get_connection()

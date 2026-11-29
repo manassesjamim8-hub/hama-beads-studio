@@ -1,11 +1,13 @@
 import streamlit as st
 from streamlit_image_coordinates import streamlit_image_coordinates
+import extra_streamlit_components as stx
 from PIL import Image
 import pandas as pd
 import base64
 import copy
 import io
 import json
+from datetime import datetime, timedelta
 
 import database as db
 import image_processor as img_proc
@@ -13,39 +15,142 @@ import grid_logic as gl
 import pricing
 
 st.set_page_config(page_title="Hama Beads Studio", page_icon="🎨", layout="wide")
-db.init_db()
 
-# --- ESTILIZAÇÃO VISUAL MODERNA ---
+
+@st.cache_resource
+def setup_database():
+    db.init_db()
+
+
+setup_database()
+
+# --- ESTILIZAÇÃO VISUAL DARK & RESPONSIVA PARA CELULAR ---
 st.markdown("""
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
 
-    html, body, [class*="css"] {
-        font-family: 'Inter', sans-serif;
+    :root {
+        --bg-main: #0B0F19;
+        --bg-surface: #131A2A;
+        --bg-elevated: #1B2438;
+        --border-subtle: rgba(148, 163, 184, 0.18);
+        --accent-purple: #8B5CF6;
+        --accent-pink: #EC4899;
+        --accent-gold: #F59E0B;
+        --text-primary: #F1F5F9;
+        --text-muted: #94A3B8;
     }
+
+    html, body, [class*="css"], .stApp {
+        font-family: 'Inter', sans-serif;
+        background-color: var(--bg-main);
+        color: var(--text-primary);
+    }
+
     h1, h2, h3 {
         font-family: 'Fredoka', sans-serif !important;
+        color: var(--text-primary) !important;
     }
+
     img {
         max-width: 100% !important;
         height: auto !important;
     }
+
+    /* Remove espaço extra do iframe invisível do gerenciador de cookies */
+    iframe[title*="cookie_manager"] {
+        height: 0px !important;
+        min-height: 0px !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
+
+    /* Container principal */
+    .block-container {
+        padding-top: 1.4rem !important;
+        padding-bottom: 2.5rem !important;
+    }
+
+    /* Abas modernas com rolagem suave */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 8px;
+        background-color: var(--bg-surface);
+        padding: 6px;
+        border-radius: 14px;
+        border: 1px solid var(--border-subtle);
+        overflow-x: auto;
+        flex-wrap: nowrap !important;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    .stTabs [data-baseweb="tab-list"]::-webkit-scrollbar {
+        display: none;
+    }
+    .stTabs [data-baseweb="tab"] {
+        white-space: nowrap !important;
+        border-radius: 10px !important;
+        padding: 8px 14px !important;
+        color: var(--text-muted) !important;
+        font-weight: 600 !important;
+        border: none !important;
+        background-color: transparent !important;
+    }
+    .stTabs [aria-selected="true"] {
+        background: linear-gradient(90deg, rgba(139, 92, 246, 0.28), rgba(236, 72, 153, 0.24)) !important;
+        color: #FFFFFF !important;
+        border: 1px solid rgba(139, 92, 246, 0.45) !important;
+    }
+    .stTabs [data-baseweb="tab-highlight"] {
+        display: none !important;
+    }
+
+    /* Cartões de métricas */
+    [data-testid="stMetric"] {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 12px 16px;
+    }
+    [data-testid="stMetricLabel"] {
+        color: var(--text-muted) !important;
+    }
+
+    /* Expanders e containers */
+    [data-testid="stExpander"] {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+    }
+
+    /* Botões */
+    .stButton > button {
+        border-radius: 10px !important;
+        font-weight: 600 !important;
+        transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+    .stButton > button:active {
+        transform: scale(0.98);
+    }
+
+    /* Banners e tags */
     .studio-banner {
-        background: linear-gradient(120deg, #1E1B4B 0%, #312E81 50%, #1E293B 100%);
-        border: 1px solid rgba(139, 92, 246, 0.35);
+        background: linear-gradient(125deg, #1E1B4B 0%, #312E81 55%, #131A2A 100%);
+        border: 1px solid rgba(139, 92, 246, 0.45);
         border-radius: 16px;
-        padding: 16px 22px;
+        padding: 18px 22px;
         color: #FFFFFF;
         margin-bottom: 14px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
     }
     .rank-pill {
         display: inline-block;
         padding: 4px 12px;
         border-radius: 999px;
         font-weight: 600;
-        font-size: 0.82rem;
+        font-size: 0.80rem;
         background: linear-gradient(90deg, #EC4899, #8B5CF6);
         color: #FFFFFF;
+        margin-top: 3px;
     }
     .art-rank-tag {
         display: inline-block;
@@ -54,28 +159,37 @@ st.markdown("""
         font-weight: 700;
         font-size: 0.78rem;
         background-color: #F59E0B;
-        color: #111827;
+        color: #0B0F19;
     }
     .guest-bar {
-        background: linear-gradient(90deg, #2563EB, #7C3AED);
-        color: white;
-        padding: 10px 18px;
+        background: linear-gradient(90deg, #1D4ED8, #7C3AED);
+        border: 1px solid rgba(196, 181, 253, 0.25);
+        color: #FFFFFF;
+        padding: 12px 16px;
         border-radius: 12px;
-        margin-bottom: 12px;
+        margin-bottom: 10px;
         font-weight: 500;
+        font-size: 0.92rem;
+        line-height: 1.4;
     }
     .profile-header {
-        background: linear-gradient(135deg, #111827 0%, #1F2937 100%);
-        border: 1px solid rgba(255,255,255,0.12);
+        background: linear-gradient(135deg, #131A2A 0%, #1E293B 100%);
+        border: 1px solid rgba(139, 92, 246, 0.3);
         border-radius: 16px;
         padding: 20px;
-        color: white;
+        color: #FFFFFF;
         margin-bottom: 18px;
+    }
+    .assembly-card {
+        background-color: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 16px;
     }
     .swatch-bar {
         height: 14px;
         border-radius: 6px;
-        border: 1px solid rgba(148, 163, 184, 0.65);
+        border: 1px solid rgba(148, 163, 184, 0.45);
         margin-bottom: 4px;
     }
     .swatch-active {
@@ -85,12 +199,59 @@ st.markdown("""
         box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
         margin-bottom: 4px;
     }
+
+    /* --- AJUSTES RESPONSIVOS PARA CELULAR --- */
+    @media (max-width: 768px) {
+        .block-container {
+            padding: 0.75rem 0.65rem 3rem 0.65rem !important;
+        }
+        h1 { font-size: 1.55rem !important; }
+        h2 { font-size: 1.30rem !important; }
+        h3 { font-size: 1.12rem !important; }
+
+        .stButton > button {
+            min-height: 42px !important;
+            padding: 0.4rem 0.6rem !important;
+            font-size: 0.88rem !important;
+        }
+        .stTabs [data-baseweb="tab"] {
+            padding: 8px 12px !important;
+            font-size: 0.86rem !important;
+        }
+        [data-testid="stMetric"] {
+            padding: 10px 12px !important;
+        }
+        [data-testid="stMetricValue"] {
+            font-size: 1.25rem !important;
+        }
+        .studio-banner {
+            padding: 14px 16px !important;
+        }
+        .guest-bar {
+            font-size: 0.84rem !important;
+            padding: 10px 12px !important;
+        }
+        .rank-pill {
+            font-size: 0.74rem !important;
+            padding: 3px 9px !important;
+        }
+        /* Permite deslizar a grade horizontalmente no modo Detalhe sem quebrar a página */
+        iframe[title*="streamlit_image_coordinates"] {
+            max-width: 100% !important;
+        }
+    }
     </style>
 """, unsafe_allow_html=True)
 
 # --- INICIALIZAÇÃO DE ESTADO ---
 if "user" not in st.session_state:
     st.session_state.user = None
+if "auth_token" not in st.session_state:
+    st.session_state.auth_token = None
+if "pending_cookie_action" not in st.session_state:
+    st.session_state.pending_cookie_action = None
+if "logged_out_this_run" not in st.session_state:
+    st.session_state.logged_out_this_run = False
 if "show_auth_panel" not in st.session_state:
     st.session_state.show_auth_panel = False
 if "grid" not in st.session_state:
@@ -111,6 +272,45 @@ if "assembly_completed_codes" not in st.session_state:
     st.session_state.assembly_completed_codes = set()
 if "assembly_color_idx" not in st.session_state:
     st.session_state.assembly_color_idx = 0
+
+# --- LOGIN PERSISTENTE VIA COOKIE + TOKEN NO BANCO ---
+COOKIE_NAME = "hama_session_token"
+cookie_manager = stx.CookieManager(key="hama_cookie_mgr")
+all_cookies = cookie_manager.get_all() or {}
+saved_cookie_token = all_cookies.get(COOKIE_NAME)
+
+# Executa gravação ou remoção pendente de cookie sem cortar o ciclo de renderização
+if st.session_state.pending_cookie_action is not None:
+    action, token_val = st.session_state.pending_cookie_action
+    st.session_state.pending_cookie_action = None
+    if action == "set" and token_val:
+        cookie_manager.set(
+            COOKIE_NAME,
+            token_val,
+            expires_at=datetime.now() + timedelta(days=30),
+            key="set_hama_cookie"
+        )
+    elif action == "delete" and COOKIE_NAME in all_cookies:
+        try:
+            cookie_manager.delete(COOKIE_NAME, key="del_hama_cookie")
+        except Exception:
+            pass
+
+# Restaura sessão automaticamente se houver cookie válido no navegador
+if (
+    st.session_state.user is None
+    and not st.session_state.logged_out_this_run
+    and saved_cookie_token
+):
+    restored_user = db.get_user_by_session_token(saved_cookie_token)
+    if restored_user:
+        st.session_state.user = restored_user
+        st.session_state.auth_token = saved_cookie_token
+        st.rerun()
+    else:
+        st.session_state.pending_cookie_action = ("delete", None)
+        st.session_state.logged_out_this_run = True
+        st.rerun()
 
 qp = st.query_params
 if "perfil" in qp and st.session_state.viewing_profile_id is None:
@@ -148,10 +348,10 @@ def render_avatar_html(user_obj, size=56):
     if b64:
         return (
             f"<img src='data:image/png;base64,{b64}' "
-            f"style='width:{size}px; height:{size}px; border-radius:50%; object-fit:cover; border:2px solid #8B5CF6;' />"
+            f"style='width:{size}px; height:{size}px; border-radius:50%; object-fit:cover; border:2px solid #8B5CF6; flex-shrink:0;' />"
         )
     letter = user_obj["name"][0].upper() if user_obj.get("name") else "A"
-    bg = user_obj.get("avatar_color") or "#FF4B4B"
+    bg = user_obj.get("avatar_color") or "#8B5CF6"
     return (
         f"<div style='width:{size}px; height:{size}px; border-radius:50%; background:{bg}; "
         f"display:flex; align-items:center; justify-content:center; font-size:{size // 2}px; "
@@ -172,10 +372,16 @@ uid = st.session_state.user["id"] if is_logged_in else None
 
 if is_logged_in:
     current_user = db.get_user_profile(uid)
-    st.session_state.user = current_user
-    if st.session_state.viewing_profile_id is None:
-        st.session_state.viewing_profile_id = uid
-    rank_info = db.get_rank_info(current_user["xp"])
+    if current_user is None:
+        st.session_state.user = None
+        is_logged_in = False
+        uid = None
+        rank_info = None
+    else:
+        st.session_state.user = current_user
+        if st.session_state.viewing_profile_id is None:
+            st.session_state.viewing_profile_id = uid
+        rank_info = db.get_rank_info(current_user["xp"])
 else:
     current_user = None
     rank_info = None
@@ -190,7 +396,7 @@ if is_logged_in:
     with h_c1:
         av_html = render_avatar_html(current_user, size=48)
         st.markdown(
-            f"<div style='display:flex; align-items:center; gap:12px;'>"
+            f"<div style='display:flex; align-items:center; gap:12px; flex-wrap:wrap;'>"
             f"{av_html}"
             f"<div><h3 style='margin:0;'>{current_user['name']}</h3>"
             f"<span class='rank-pill'>{rank_info['icon']} {rank_info['title']} • Nível {rank_info['level']} ({current_user['xp']} XP)</span></div>"
@@ -207,18 +413,27 @@ if is_logged_in:
             st.progress(1.0)
     with h_c3:
         if st.button("Sair da Conta", use_container_width=True):
+            # Revoga o token no PostgreSQL antes de limpar a sessão
+            if st.session_state.get("auth_token"):
+                db.delete_session_token(st.session_state.auth_token)
+            if saved_cookie_token:
+                db.delete_session_token(saved_cookie_token)
+
             for key in [
-                "user", "grid", "history", "last_click", "pending_color_code",
-                "selected_color_label", "viewing_profile_id",
-                "assembly_completed_codes", "assembly_color_idx"
+                "user", "auth_token", "grid", "history", "last_click",
+                "pending_color_code", "selected_color_label", "viewing_profile_id",
+                "assembly_completed_codes", "assembly_color_idx", "mission_grid_marked"
             ]:
                 st.session_state.pop(key, None)
+
+            st.session_state.pending_cookie_action = ("delete", None)
+            st.session_state.logged_out_this_run = True
             st.rerun()
 else:
     g_c1, g_c2 = st.columns([3.5, 1.5])
     with g_c1:
         st.markdown(
-            "<div class='guest-bar'>🎨 <strong>Hama Beads Studio (Modo Visitante)</strong> — Crie moldes e explore a galeria livremente. Crie uma conta para salvar, publicar e subir de patente!</div>",
+            "<div class='guest-bar'>🎨 <strong>Hama Beads Studio (Modo Visitante)</strong> — Crie moldes e explore a galeria livremente. Entre ou crie uma conta para salvar, publicar e subir de patente!</div>",
             unsafe_allow_html=True
         )
     with g_c2:
@@ -245,11 +460,17 @@ if not is_logged_in and st.session_state.show_auth_panel:
             with st.form("login_form"):
                 l_email = st.text_input("E-mail")
                 l_pass = st.text_input("Senha", type="password")
+                l_remember = st.checkbox("Manter conectado por 30 dias", value=True)
                 if st.form_submit_button("Entrar no Ateliê", type="primary", use_container_width=True):
                     user = db.authenticate_user(l_email, l_pass)
                     if user:
                         st.session_state.user = user
                         st.session_state.show_auth_panel = False
+                        st.session_state.logged_out_this_run = False
+                        if l_remember:
+                            token = db.create_session_token(user["id"], days=30)
+                            st.session_state.auth_token = token
+                            st.session_state.pending_cookie_action = ("set", token)
                         st.rerun()
                     else:
                         st.error("E-mail ou senha incorretos.")
@@ -260,6 +481,7 @@ if not is_logged_in and st.session_state.show_auth_panel:
                 r_email = st.text_input("E-mail")
                 r_color = st.color_picker("Cor inicial do Avatar", "#8B5CF6")
                 r_pass = st.text_input("Crie uma Senha (mín. 6 caracteres)", type="password")
+                r_remember = st.checkbox("Manter conectado por 30 dias", value=True)
                 if st.form_submit_button("Criar Conta (+50 XP Bônus)", type="primary", use_container_width=True):
                     if not r_name.strip() or not r_email.strip() or len(r_pass) < 6:
                         st.error("Preencha todos os campos e use uma senha com pelo menos 6 caracteres.")
@@ -268,6 +490,11 @@ if not is_logged_in and st.session_state.show_auth_panel:
                         if ok:
                             st.session_state.user = res
                             st.session_state.show_auth_panel = False
+                            st.session_state.logged_out_this_run = False
+                            if r_remember:
+                                token = db.create_session_token(res["id"], days=30)
+                                st.session_state.auth_token = token
+                                st.session_state.pending_cookie_action = ("set", token)
                             st.rerun()
                         else:
                             st.error(res)
@@ -402,7 +629,7 @@ def render_studio_workspace():
 
         st.markdown(
             f"<div style='background-color:rgb({sel_info['r']},{sel_info['g']},{sel_info['b']}); "
-            f"height:26px; border-radius:6px; border:1px solid #888; margin-bottom:10px;'></div>",
+            f"height:28px; border-radius:8px; border:1px solid rgba(255,255,255,0.28); margin-bottom:10px;'></div>",
             unsafe_allow_html=True
         )
 
@@ -499,10 +726,13 @@ def render_studio_workspace():
 
         zoom_mode = st.select_slider(
             "Zoom da Grade",
-            options=["Ajustar à Tela", "Médio", "Detalhe"],
-            value="Ajustar à Tela"
+            options=["Celular", "Ajustar à Tela", "Médio", "Detalhe"],
+            value="Ajustar à Tela",
+            help="No celular, selecione 'Celular' para caber certinho na tela sem cortar."
         )
-        if zoom_mode == "Ajustar à Tela":
+        if zoom_mode == "Celular":
+            cell_px = max(8, min(18, 330 // max(w_curr, h_curr, 1)))
+        elif zoom_mode == "Ajustar à Tela":
             cell_px = max(9, min(22, 560 // max(w_curr, h_curr, 1)))
         elif zoom_mode == "Médio":
             cell_px = max(13, min(26, 760 // max(w_curr, h_curr, 1)))
@@ -626,11 +856,11 @@ def render_assembly_mode():
     c_info_col, c_board_col = st.columns([1, 2.2])
     with c_info_col:
         st.markdown(
-            f"<div style='border:1px solid rgba(148,163,184,0.4); border-radius:14px; padding:16px;'>"
+            f"<div class='assembly-card'>"
             f"<div style='background:rgb({active_info['r']},{active_info['g']},{active_info['b']}); "
-            f"height:64px; border-radius:10px; border:2px solid #0F172A; margin-bottom:12px;'></div>"
+            f"height:64px; border-radius:10px; border:2px solid rgba(255,255,255,0.28); margin-bottom:12px;'></div>"
             f"<h3 style='margin:0;'>{active_code} — {active_info['name']}</h3>"
-            f"<p style='font-size:1.15rem; margin:6px 0 0 0;'>Coloque <strong>{active_qty} beads</strong> nas posições destacadas em amarelo.</p>"
+            f"<p style='font-size:1.08rem; margin:6px 0 0 0; color:#E2E8F0;'>Coloque <strong>{active_qty} beads</strong> nas posições destacadas em amarelo.</p>"
             f"</div>",
             unsafe_allow_html=True
         )
