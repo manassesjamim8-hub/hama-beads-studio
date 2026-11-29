@@ -49,7 +49,7 @@ def calculate_art_difficulty(grid, palette_map):
     else:
         return "Rank C", "⭐", 90
 
-def render_grid_image(grid, palette_map, mode="squares", cell_size=22, show_guides=True, show_codes=False):
+def render_grid_image(grid, palette_map, mode="beads", cell_size=22, show_guides=True, show_codes=False):
     h = len(grid)
     w = len(grid[0]) if h > 0 else 0
     img_w = w * cell_size
@@ -70,8 +70,8 @@ def render_grid_image(grid, palette_map, mode="squares", cell_size=22, show_guid
             if code is None:
                 cx = x0 + cell_size // 2
                 cy = y0 + cell_size // 2
-                r_peg = max(1, cell_size // 11)
-                draw.ellipse([cx - r_peg, cy - r_peg, cx + r_peg, cy + r_peg], fill=(205, 210, 218))
+                r_peg = max(1, cell_size // 12)
+                draw.ellipse([cx - r_peg, cy - r_peg, cx + r_peg, cy + r_peg], fill=(208, 213, 221))
             else:
                 c_info = palette_map.get(code, {"r": 120, "g": 120, "b": 120})
                 rgb = (c_info["r"], c_info["g"], c_info["b"])
@@ -79,26 +79,31 @@ def render_grid_image(grid, palette_map, mode="squares", cell_size=22, show_guid
                 if mode == "squares":
                     draw.rectangle([x0, y0, x1 - 1, y1 - 1], fill=rgb)
                 else:
-                    pad = max(1, cell_size // 14)
-                    draw.ellipse([x0 + pad, y0 + pad, x1 - pad - 1, y1 - pad - 1], fill=rgb, outline=(50, 50, 50))
-                    # Furo bem pequeno e discreto para não esconder a cor
-                    hole_r = max(1, cell_size // 9)
-                    cx = x0 + cell_size // 2
-                    cy = y0 + cell_size // 2
-                    draw.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=bg_color)
+                    # Bead redonda nítida preenchendo bem a célula, com contorno sutil e furo discreto
+                    pad = 1
+                    outline_col = (max(0, rgb[0] - 55), max(0, rgb[1] - 55), max(0, rgb[2] - 55))
+                    draw.ellipse([x0 + pad, y0 + pad, x1 - pad - 1, y1 - pad - 1], fill=rgb, outline=outline_col)
+
+                    # Furo central bem pequeno e sutil (não apaga a cor da bead)
+                    if cell_size >= 14:
+                        hole_r = max(1, cell_size // 11)
+                        cx = x0 + cell_size // 2
+                        cy = y0 + cell_size // 2
+                        hole_col = (max(0, rgb[0] - 75), max(0, rgb[1] - 75), max(0, rgb[2] - 75))
+                        draw.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=hole_col)
 
                 if show_codes and cell_size >= 18:
                     brightness = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000
                     txt_col = (255, 255, 255) if brightness < 140 else (15, 15, 15)
-                    draw.text((x0 + 2, y0 + 2), code, fill=txt_col)
+                    draw.text((x0 + 3, y0 + 3), code, fill=txt_col)
 
     if show_guides:
         for x in range(w + 1):
-            col_line = (110, 115, 128) if x % 5 == 0 else (218, 222, 228)
+            col_line = (115, 120, 132) if x % 5 == 0 else (224, 227, 232)
             width_line = 2 if x % 5 == 0 else 1
             draw.line([(x * cell_size, 0), (x * cell_size, img_h)], fill=col_line, width=width_line)
         for y in range(h + 1):
-            col_line = (110, 115, 128) if y % 5 == 0 else (218, 222, 228)
+            col_line = (115, 120, 132) if y % 5 == 0 else (224, 227, 232)
             width_line = 2 if y % 5 == 0 else 1
             draw.line([(0, y * cell_size), (img_w, y * cell_size)], fill=col_line, width=width_line)
 
@@ -136,7 +141,7 @@ def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
     draw_shd = ImageDraw.Draw(shadow_layer)
 
     corner_r = max(2, cell_size // 3)
-    hole_r = max(1, cell_size // 8)
+    hole_r = max(1, cell_size // 9)
 
     for y in range(min_y, max_y + 1):
         for x in range(min_x, max_x + 1):
