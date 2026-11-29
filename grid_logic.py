@@ -1,4 +1,4 @@
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 from collections import Counter
 
 def count_beads(grid):
@@ -8,6 +8,31 @@ def count_beads(grid):
             if cell is not None:
                 counts[cell] += 1
     return dict(counts)
+
+def flood_fill(grid, start_x, start_y, target_code):
+    h = len(grid)
+    w = len(grid[0]) if h > 0 else 0
+    if not (0 <= start_y < h and 0 <= start_x < w):
+        return False
+
+    original_code = grid[start_y][start_x]
+    if original_code == target_code:
+        return False
+
+    stack = [(start_x, start_y)]
+    visited = set()
+    while stack:
+        x, y = stack.pop()
+        if (x, y) in visited:
+            continue
+        visited.add((x, y))
+        if grid[y][x] == original_code:
+            grid[y][x] = target_code
+            if x > 0: stack.append((x - 1, y))
+            if x < w - 1: stack.append((x + 1, y))
+            if y > 0: stack.append((x, y - 1))
+            if y < h - 1: stack.append((x, y + 1))
+    return True
 
 def calculate_art_difficulty(grid, palette_map):
     counts = count_beads(grid)
@@ -24,13 +49,13 @@ def calculate_art_difficulty(grid, palette_map):
     else:
         return "Rank C", "⭐", 90
 
-def render_grid_image(grid, palette_map, mode="beads", cell_size=22, show_guides=True, show_codes=False):
+def render_grid_image(grid, palette_map, mode="squares", cell_size=22, show_guides=True, show_codes=False):
     h = len(grid)
     w = len(grid[0]) if h > 0 else 0
     img_w = w * cell_size
     img_h = h * cell_size
 
-    bg_color = (242, 244, 248)
+    bg_color = (245, 247, 250)
     img = Image.new("RGB", (img_w, img_h), bg_color)
     draw = ImageDraw.Draw(img)
 
@@ -45,8 +70,8 @@ def render_grid_image(grid, palette_map, mode="beads", cell_size=22, show_guides
             if code is None:
                 cx = x0 + cell_size // 2
                 cy = y0 + cell_size // 2
-                r_peg = max(1, cell_size // 10)
-                draw.ellipse([cx - r_peg, cy - r_peg, cx + r_peg, cy + r_peg], fill=(200, 205, 212))
+                r_peg = max(1, cell_size // 11)
+                draw.ellipse([cx - r_peg, cy - r_peg, cx + r_peg, cy + r_peg], fill=(205, 210, 218))
             else:
                 c_info = palette_map.get(code, {"r": 120, "g": 120, "b": 120})
                 rgb = (c_info["r"], c_info["g"], c_info["b"])
@@ -54,25 +79,26 @@ def render_grid_image(grid, palette_map, mode="beads", cell_size=22, show_guides
                 if mode == "squares":
                     draw.rectangle([x0, y0, x1 - 1, y1 - 1], fill=rgb)
                 else:
-                    pad = max(1, cell_size // 12)
-                    draw.ellipse([x0 + pad, y0 + pad, x1 - pad - 1, y1 - pad - 1], fill=rgb, outline=(40, 40, 40))
-                    hole_r = max(1, cell_size // 5)
+                    pad = max(1, cell_size // 14)
+                    draw.ellipse([x0 + pad, y0 + pad, x1 - pad - 1, y1 - pad - 1], fill=rgb, outline=(50, 50, 50))
+                    # Furo bem pequeno e discreto para não esconder a cor
+                    hole_r = max(1, cell_size // 9)
                     cx = x0 + cell_size // 2
                     cy = y0 + cell_size // 2
                     draw.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=bg_color)
 
                 if show_codes and cell_size >= 18:
                     brightness = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000
-                    txt_col = (255, 255, 255) if brightness < 128 else (15, 15, 15)
+                    txt_col = (255, 255, 255) if brightness < 140 else (15, 15, 15)
                     draw.text((x0 + 2, y0 + 2), code, fill=txt_col)
 
     if show_guides:
         for x in range(w + 1):
-            col_line = (120, 125, 135) if x % 5 == 0 else (222, 225, 230)
+            col_line = (110, 115, 128) if x % 5 == 0 else (218, 222, 228)
             width_line = 2 if x % 5 == 0 else 1
             draw.line([(x * cell_size, 0), (x * cell_size, img_h)], fill=col_line, width=width_line)
         for y in range(h + 1):
-            col_line = (120, 125, 135) if y % 5 == 0 else (222, 225, 230)
+            col_line = (110, 115, 128) if y % 5 == 0 else (218, 222, 228)
             width_line = 2 if y % 5 == 0 else 1
             draw.line([(0, y * cell_size), (img_w, y * cell_size)], fill=col_line, width=width_line)
 
@@ -110,7 +136,7 @@ def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
     draw_shd = ImageDraw.Draw(shadow_layer)
 
     corner_r = max(2, cell_size // 3)
-    hole_r = max(1, cell_size // 7)
+    hole_r = max(1, cell_size // 8)
 
     for y in range(min_y, max_y + 1):
         for x in range(min_x, max_x + 1):
@@ -126,28 +152,22 @@ def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
             px1 = px0 + cell_size
             py1 = py0 + cell_size
 
-            # Sombra projetada
             draw_shd.rounded_rectangle(
                 [px0 + 3, py0 + 5, px1 + 3, py1 + 5],
                 radius=corner_r,
                 fill=(0, 0, 0, 125)
             )
-
-            # Corpo da bead levemente fundida
             draw_art.rounded_rectangle(
                 [px0, py0, px1, py1],
                 radius=corner_r,
                 fill=(rgb[0], rgb[1], rgb[2], 255)
             )
-
-            # Brilho sutil superior esquerdo (efeito plástico brilhante)
             hl = (min(255, rgb[0] + 28), min(255, rgb[1] + 28), min(255, rgb[2] + 28), 160)
             draw_art.arc([px0 + 2, py0 + 2, px1 - 2, py1 - 2], start=190, end=290, fill=hl, width=max(1, cell_size // 10))
 
-            # Furinho central sutil característico do bead fundido
             cx = px0 + cell_size // 2
             cy = py0 + cell_size // 2
-            hole_col = (max(0, rgb[0] - 45), max(0, rgb[1] - 45), max(0, rgb[2] - 45), 140)
+            hole_col = (max(0, rgb[0] - 45), max(0, rgb[1] - 45), max(0, rgb[2] - 45), 130)
             draw_art.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=hole_col)
 
     shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(2, cell_size // 3)))
@@ -156,9 +176,10 @@ def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
     combined = Image.alpha_composite(combined, art_layer)
     return combined.convert("RGB")
 
-def render_printable_sheet(grid, palette_map):
+def render_printable_sheet(grid, palette_map, show_codes=True):
+    """Folha de molde quadriculada de alta nitidez para impressão e montagem."""
     counts = count_beads(grid)
-    grid_img = render_grid_image(grid, palette_map, mode="beads", cell_size=28, show_guides=True, show_codes=True)
+    grid_img = render_grid_image(grid, palette_map, mode="squares", cell_size=26, show_guides=True, show_codes=show_codes)
     gw, gh = grid_img.size
 
     legend_w = 340
