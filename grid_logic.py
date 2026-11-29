@@ -1,5 +1,5 @@
 from collections import deque
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 def count_beads(grid):
@@ -217,42 +217,77 @@ def render_grid_image(
     return img
 
 
-def render_showcase_image(grid, palette_map, max_dim=400):
+def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
+    """Renderiza a arte pronta sem grade e sem pinos vazios, com recorte automático e sombra realista."""
     h = len(grid)
     w = len(grid[0]) if h > 0 else 0
 
-    # Recorta bordas vazias para valorizar a arte na vitrine
-    xs = [x for y in range(h) for x in range(w) if grid[y][x] is not None]
-    ys = [y for y in range(h) for x in range(w) if grid[y][x] is not None]
+    min_x, min_y = w, h
+    max_x, max_y = -1, -1
+    for y in range(h):
+        for x in range(w):
+            if grid[y][x] is not None:
+                if x < min_x: min_x = x
+                if x > max_x: max_x = x
+                if y < min_y: min_y = y
+                if y > max_y: max_y = y
 
-    if not xs:
-        return Image.new("RGB", (max_dim, max_dim), (248, 250, 252))
+    if max_x < min_x or max_y < min_y:
+        return Image.new("RGB", (260, 260), bg_rgb)
 
-    min_x, max_x = min(xs), max(xs)
-    min_y, max_y = min(ys), max(ys)
-    crop_w = max_x - min_x + 1
-    crop_h = max_y - min_y + 1
+    crop_w = (max_x - min_x) + 1
+    crop_h = (max_y - min_y) + 1
+    cell_size = max(8, min(22, max_dim // max(crop_w, crop_h, 1)))
 
-    cell_size = max(8, min(32, max_dim // max(crop_w + 2, crop_h + 2)))
-    margin = cell_size
-    img_w = crop_w * cell_size + margin * 2
-    img_h = crop_h * cell_size + margin * 2
+    margin = cell_size * 2
+    canvas_w = crop_w * cell_size + margin * 2
+    canvas_h = crop_h * cell_size + margin * 2
 
-    img = Image.new("RGB", (img_w, img_h), (248, 250, 252))
-    draw = ImageDraw.Draw(img)
+    art_layer = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+    shadow_layer = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+    draw_art = ImageDraw.Draw(art_layer)
+    draw_shd = ImageDraw.Draw(shadow_layer)
+
+    corner_r = max(2, cell_size // 3)
+    hole_r = max(1, cell_size // 9)
 
     for y in range(min_y, max_y + 1):
         for x in range(min_x, max_x + 1):
             code = grid[y][x]
             if code is None:
                 continue
-            info = palette_map.get(code, {"r": 120, "g": 120, "b": 120})
-            rgb = (info["r"], info["g"], info["b"])
-            x0 = margin + (x - min_x) * cell_size
-            y0 = margin + (y - min_y) * cell_size
-            _draw_bead_cell(draw, x0, y0, cell_size, rgb, mode="beads")
 
-    return img
+            c_info = palette_map.get(code, {"r": 130, "g": 130, "b": 130})
+            rgb = (c_info["r"], c_info["g"], c_info["b"])
+
+            px0 = margin + (x - min_x) * cell_size
+            py0 = margin + (y - min_y) * cell_size
+            px1 = px0 + cell_size
+            py1 = py0 + cell_size
+
+            draw_shd.rounded_rectangle(
+                [px0 + 3, py0 + 5, px1 + 3, py1 + 5],
+                radius=corner_r,
+                fill=(0, 0, 0, 125)
+            )
+            draw_art.rounded_rectangle(
+                [px0, py0, px1, py1],
+                radius=corner_r,
+                fill=(rgb[0], rgb[1], rgb[2], 255)
+            )
+            hl = (min(255, rgb[0] + 28), min(255, rgb[1] + 28), min(255, rgb[2] + 28), 160)
+            draw_art.arc([px0 + 2, py0 + 2, px1 - 2, py1 - 2], start=190, end=290, fill=hl, width=max(1, cell_size // 10))
+
+            cx = px0 + cell_size // 2
+            cy = py0 + cell_size // 2
+            hole_col = (max(0, rgb[0] - 45), max(0, rgb[1] - 45), max(0, rgb[2] - 45), 130)
+            draw_art.ellipse([cx - hole_r, cy - hole_r, cx + hole_r, cy + hole_r], fill=hole_col)
+
+    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(2, cell_size // 3)))
+    base = Image.new("RGBA", (canvas_w, canvas_h), (bg_rgb[0], bg_rgb[1], bg_rgb[2], 255))
+    combined = Image.alpha_composite(base, shadow_layer)
+    combined = Image.alpha_composite(combined, art_layer)
+    return combined.convert("RGB")
 
 
 def render_printable_sheet(grid, palette_map, show_codes=True):
@@ -334,7 +369,7 @@ def render_printable_sheet(grid, palette_map, show_codes=True):
             col, lw = (203, 213, 225), 1
         draw.line([(margin_left, py), (margin_left + grid_w, py)], fill=col, width=lw)
         if y < h and ((y + 1) % 5 == 0 or y == 0):
-            draw.text((12, py + 2), str(y + 1), fill=(71, 85, 105), font=label_font)
+            draw.text((12, py + 2), str(y + 2), fill=(71, 85, 105), font=label_font)
 
     # Legenda de cores no rodapé
     leg_y = margin_top + grid_h + 24
@@ -357,4 +392,4 @@ def render_printable_sheet(grid, palette_map, show_codes=True):
             font=label_font,
         )
 
-    return sheet
+    return sheet 
