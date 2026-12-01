@@ -154,3 +154,16 @@ def get_palette(user_id=None):
     except Exception:
         pass
     return default_palette
+
+
+def get_global_palette_map(user_id=None):
+    palette_list = get_palette(user_id)
+    palette_map = {}
+    for idx, item in enumerate(palette_list, start=1):
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code") or item.get("id") or f"H{idx:02d}")
+        entry = dict(item)
+        entry["code"] = code
+        palette_map[code] = entry
+    return palette_map
