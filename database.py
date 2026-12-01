@@ -38,6 +38,8 @@ def init_session_tables():
             cur.execute(sql)
         conn.commit()
 
+def init_db():
+    init_session_tables()
 
 def create_session_token(user_id: int, days: int = SESSION_TTL_DAYS) -> str:
     init_session_tables()
