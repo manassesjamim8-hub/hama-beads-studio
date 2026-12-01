@@ -59,7 +59,14 @@ def calculate_art_difficulty(grid, palette_map=None):
     counts = count_beads(grid)
     total = sum(counts.values())
     num_colors = len(counts)
-    score = total + (num_colors * 35)
+    rarity_bonus = 0
+    if palette_map:
+        for code, qty in counts.items():
+            info = palette_map.get(code)
+            if info and int(info.get("stock", 999)) < qty:
+                rarity_bonus += 15
+
+    score = total + (num_colors * 35) + rarity_bonus
 
     if total == 0:
         return "Sem Peças", "⚪", 0
@@ -135,8 +142,9 @@ def render_grid_image(
     highlight_code=None,
     completed_codes=None,
 ):
-    h = len(grid)
-    w = len(grid[0]) if h > 0 else 0
+    h = len(grid) if grid else 0
+    w = len(grid[0]) if h > 0 and grid[0] else 0
+    cell_size = max(4, int(cell_size or 20))
     img_w = max(1, w * cell_size + 1)
     img_h = max(1, h * cell_size + 1)
 
@@ -154,7 +162,7 @@ def render_grid_image(
                 continue
 
             info = palette_map.get(code, {"r": 120, "g": 120, "b": 120})
-            base_rgb = (info["r"], info["g"], info["b"])
+            base_rgb = (int(info["r"]), int(info["g"]), int(info["b"]))
 
             is_highlight = False
             is_dimmed = False
@@ -185,12 +193,12 @@ def render_grid_image(
 
             if font and (highlight_code is None or is_highlight):
                 txt_col = _contrast_text_color(draw_rgb)
-                bbox = draw.textbbox((0, 0), code, font=font)
+                bbox = draw.textbbox((0, 0), str(code), font=font)
                 tw = bbox[2] - bbox[0]
                 th = bbox[3] - bbox[1]
                 draw.text(
                     (x0 + (cell_size - tw) / 2, y0 + (cell_size - th) / 2 - 1),
-                    code,
+                    str(code),
                     fill=txt_col,
                     font=font,
                 )
@@ -220,8 +228,8 @@ def render_grid_image(
 
 
 def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
-    h = len(grid)
-    w = len(grid[0]) if h > 0 else 0
+    h = len(grid) if grid else 0
+    w = len(grid[0]) if h > 0 and grid[0] else 0
 
     min_x, min_y = w, h
     max_x, max_y = -1, -1
@@ -263,7 +271,7 @@ def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
                 continue
 
             c_info = palette_map.get(code, {"r": 130, "g": 130, "b": 130})
-            rgb = (c_info["r"], c_info["g"], c_info["b"])
+            rgb = (int(c_info["r"]), int(c_info["g"]), int(c_info["b"]))
 
             px0 = margin + (x - min_x) * cell_size
             py0 = margin + (y - min_y) * cell_size
@@ -273,12 +281,12 @@ def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
             draw_shd.rounded_rectangle(
                 [px0 + 3, py0 + 5, px1 + 3, py1 + 5],
                 radius=corner_r,
-                fill=(0, 0, 0, 125)
+                fill=(0, 0, 0, 125),
             )
             draw_art.rounded_rectangle(
                 [px0, py0, px1, py1],
                 radius=corner_r,
-                fill=(rgb[0], rgb[1], rgb[2], 255)
+                fill=(rgb[0], rgb[1], rgb[2], 255),
             )
             hl = (min(255, rgb[0] + 28), min(255, rgb[1] + 28), min(255, rgb[2] + 28), 160)
             draw_art.arc([px0 + 2, py0 + 2, px1 - 2, py1 - 2], start=190, end=290, fill=hl, width=max(1, cell_size // 10))
@@ -296,8 +304,8 @@ def render_showcase_image(grid, palette_map, max_dim=420, bg_rgb=(24, 27, 38)):
 
 
 def render_printable_sheet(grid, palette_map, show_codes=True):
-    h = len(grid)
-    w = len(grid[0]) if h > 0 else 0
+    h = len(grid) if grid else 0
+    w = len(grid[0]) if h > 0 and grid[0] else 0
     counts = count_beads(grid)
 
     cell_size = max(18, min(30, 1100 // max(w, h, 1)))
@@ -337,16 +345,16 @@ def render_printable_sheet(grid, palette_map, show_codes=True):
             y0 = margin_top + y * cell_size
             if code is not None:
                 info = palette_map.get(code, {"r": 120, "g": 120, "b": 120})
-                rgb = (info["r"], info["g"], info["b"])
+                rgb = (int(info["r"]), int(info["g"]), int(info["b"]))
                 draw.rectangle([x0, y0, x0 + cell_size, y0 + cell_size], fill=rgb)
                 if show_codes:
                     txt_col = _contrast_text_color(rgb)
-                    bbox = draw.textbbox((0, 0), code, font=cell_font)
+                    bbox = draw.textbbox((0, 0), str(code), font=cell_font)
                     tw = bbox[2] - bbox[0]
                     th = bbox[3] - bbox[1]
                     draw.text(
                         (x0 + (cell_size - tw) / 2, y0 + (cell_size - th) / 2 - 1),
-                        code,
+                        str(code),
                         fill=txt_col,
                         font=cell_font,
                     )
@@ -386,11 +394,11 @@ def render_printable_sheet(grid, palette_map, show_codes=True):
         ly = leg_y + 30 + r_idx * 28
 
         info = palette_map.get(code, {"name": "Desconhecida", "r": 120, "g": 120, "b": 120})
-        rgb = (info["r"], info["g"], info["b"])
+        rgb = (int(info["r"]), int(info["g"]), int(info["b"]))
         draw.rectangle([lx, ly, lx + 18, ly + 18], fill=rgb, outline=(71, 85, 105), width=1)
         draw.text(
             (lx + 24, ly + 2),
-            f"{code} - {info['name']} ({qty})",
+            f"{code} - {info.get('name', 'Desconhecida')} ({qty})",
             fill=(30, 41, 59),
             font=label_font,
         )
