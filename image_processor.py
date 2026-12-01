@@ -22,7 +22,7 @@ def _find_nearest_code(rgb, palette_list, cache):
     best_code = palette_list[0]["code"]
     best_dist = float("inf")
     for c in palette_list:
-        d = _perceptual_distance(rgb, (c["r"], c["g"], c["b"]))
+        d = _perceptual_distance(rgb, (int(c["r"]), int(c["g"]), int(c["b"])))
         if d < best_dist:
             best_dist = d
             best_code = c["code"]
@@ -40,6 +40,9 @@ def convert_image_to_grid(
     white_threshold=240,
     max_colors=0,
 ):
+    max_pins = max(1, min(116, int(max_pins or 29)))
+    white_threshold = max(0, min(255, int(white_threshold or 240)))
+
     img = Image.open(uploaded_file).convert("RGBA")
     orig_w, orig_h = img.size
 
@@ -53,7 +56,6 @@ def convert_image_to_grid(
     resized = img.resize((new_w, new_h), resample=resample_mode)
     pixels = list(resized.getdata())
 
-    # Separa pixels válidos (opacos e fora do fundo branco) antes de quantizar
     valid_indices = []
     valid_rgbs = []
     for idx, (r, g, b, a) in enumerate(pixels):
@@ -68,12 +70,13 @@ def convert_image_to_grid(
     if not valid_rgbs or not palette_list:
         return grid, new_w, new_h
 
-    # Redução automática de cores (quantização apenas nos pixels da arte)
-    if max_colors and max_colors > 0:
+    unique_count = len(set(valid_rgbs))
+    if max_colors and int(max_colors) > 0:
+        target_colors = max(1, min(int(max_colors), unique_count))
         strip = Image.new("RGB", (len(valid_rgbs), 1))
         strip.putdata(valid_rgbs)
         quantized = strip.quantize(
-            colors=max(1, int(max_colors)),
+            colors=target_colors,
             method=Image.Quantize.MEDIANCUT,
         ).convert("RGB")
         mapped_rgbs = list(quantized.getdata())
