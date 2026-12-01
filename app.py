@@ -1,17 +1,17 @@
-import streamlit as st
-from streamlit_image_coordinates import streamlit_image_coordinates
-import extra_streamlit_components as stx
-from PIL import Image
-import pandas as pd
 import base64
 import copy
+from datetime import datetime, timedelta
 import io
 import json
-from datetime import datetime, timedelta
+import extra_streamlit_components as stx
+import pandas as pd
+from PIL import Image
+import streamlit as st
+from streamlit_image_coordinates import streamlit_image_coordinates
 
 import database as db
-import image_processor as img_proc
 import grid_logic as gl
+import image_processor as img_proc
 import pricing
 
 st.set_page_config(page_title="Hama Beads Studio", page_icon="🎨", layout="wide")
@@ -57,7 +57,6 @@ st.markdown("""
         height: auto !important;
     }
 
-    /* Remove espaço extra do iframe invisível do gerenciador de cookies */
     iframe[title*="cookie_manager"] {
         height: 0px !important;
         min-height: 0px !important;
@@ -65,13 +64,11 @@ st.markdown("""
         pointer-events: none !important;
     }
 
-    /* Container principal */
     .block-container {
         padding-top: 1.4rem !important;
         padding-bottom: 2.5rem !important;
     }
 
-    /* Abas modernas com rolagem suave */
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
         background-color: var(--bg-surface);
@@ -104,7 +101,6 @@ st.markdown("""
         display: none !important;
     }
 
-    /* Cartões de métricas */
     [data-testid="stMetric"] {
         background-color: var(--bg-surface);
         border: 1px solid var(--border-subtle);
@@ -115,14 +111,12 @@ st.markdown("""
         color: var(--text-muted) !important;
     }
 
-    /* Expanders e containers */
     [data-testid="stExpander"] {
         background-color: var(--bg-surface);
         border: 1px solid var(--border-subtle);
         border-radius: 12px;
     }
 
-    /* Botões */
     .stButton > button {
         border-radius: 10px !important;
         font-weight: 600 !important;
@@ -132,7 +126,6 @@ st.markdown("""
         transform: scale(0.98);
     }
 
-    /* Banners e tags */
     .studio-banner {
         background: linear-gradient(125deg, #1E1B4B 0%, #312E81 55%, #131A2A 100%);
         border: 1px solid rgba(139, 92, 246, 0.45);
@@ -200,7 +193,6 @@ st.markdown("""
         margin-bottom: 4px;
     }
 
-    /* --- AJUSTES RESPONSIVOS PARA CELULAR --- */
     @media (max-width: 768px) {
         .block-container {
             padding: 0.75rem 0.65rem 3rem 0.65rem !important;
@@ -235,7 +227,6 @@ st.markdown("""
             font-size: 0.74rem !important;
             padding: 3px 9px !important;
         }
-        /* Permite deslizar a grade horizontalmente no modo Detalhe sem quebrar a página */
         iframe[title*="streamlit_image_coordinates"] {
             max-width: 100% !important;
         }
@@ -258,6 +249,8 @@ if "grid" not in st.session_state:
     st.session_state.grid = [[None for _ in range(29)] for _ in range(29)]
 if "history" not in st.session_state:
     st.session_state.history = []
+if "redo_stack" not in st.session_state:
+    st.session_state.redo_stack = []
 if "last_click" not in st.session_state:
     st.session_state.last_click = None
 if "pending_color_code" not in st.session_state:
@@ -279,7 +272,6 @@ cookie_manager = stx.CookieManager(key="hama_cookie_mgr")
 all_cookies = cookie_manager.get_all() or {}
 saved_cookie_token = all_cookies.get(COOKIE_NAME)
 
-# Executa gravação ou remoção pendente de cookie sem cortar o ciclo de renderização
 if st.session_state.pending_cookie_action is not None:
     action, token_val = st.session_state.pending_cookie_action
     st.session_state.pending_cookie_action = None
@@ -288,7 +280,7 @@ if st.session_state.pending_cookie_action is not None:
             COOKIE_NAME,
             token_val,
             expires_at=datetime.now() + timedelta(days=30),
-            key="set_hama_cookie"
+            key="set_hama_cookie",
         )
     elif action == "delete" and COOKIE_NAME in all_cookies:
         try:
@@ -296,7 +288,6 @@ if st.session_state.pending_cookie_action is not None:
         except Exception:
             pass
 
-# Restaura sessão automaticamente se houver cookie válido no navegador
 if (
     st.session_state.user is None
     and not st.session_state.logged_out_this_run
@@ -320,10 +311,18 @@ if "perfil" in qp and st.session_state.viewing_profile_id is None:
         pass
 
 
-def push_history():
+def get_grid_dims(grid):
+    h = len(grid) if grid else 0
+    w = len(grid[0]) if h > 0 and grid[0] else 0
+    return w, h
+
+
+def push_history(clear_redo=True):
     st.session_state.history.append(copy.deepcopy(st.session_state.grid))
     if len(st.session_state.history) > 25:
         st.session_state.history.pop(0)
+    if clear_redo:
+        st.session_state.redo_stack.clear()
 
 
 def reset_assembly_progress():
@@ -332,7 +331,9 @@ def reset_assembly_progress():
 
 
 def hex_to_rgb(hex_str):
-    hex_str = hex_str.lstrip("#")
+    hex_str = (hex_str or "#000000").lstrip("#")
+    if len(hex_str) != 6:
+        return (128, 128, 128)
     return tuple(int(hex_str[i:i + 2], 16) for i in (0, 2, 4))
 
 
@@ -390,6 +391,15 @@ palette_list = db.get_palette(uid)
 palette_map = {c["code"]: c for c in palette_list}
 global_palette_map = db.get_global_palette_map(uid)
 
+
+def get_color_info(code, prefer_local=True):
+    if prefer_local and code in palette_map:
+        return palette_map[code]
+    if code in global_palette_map:
+        return global_palette_map[code]
+    return {"code": code, "name": "Cor externa", "r": 148, "g": 163, "b": 184, "stock": 0, "min_stock": 0}
+
+
 # --- CABEÇALHO SUPERIOR ---
 if is_logged_in:
     h_c1, h_c2, h_c3 = st.columns([3.2, 2, 1])
@@ -401,7 +411,7 @@ if is_logged_in:
             f"<div><h3 style='margin:0;'>{current_user['name']}</h3>"
             f"<span class='rank-pill'>{rank_info['icon']} {rank_info['title']} • Nível {rank_info['level']} ({current_user['xp']} XP)</span></div>"
             f"</div>",
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
     with h_c2:
         if rank_info["next_rank_xp"]:
@@ -413,16 +423,15 @@ if is_logged_in:
             st.progress(1.0)
     with h_c3:
         if st.button("Sair da Conta", use_container_width=True):
-            # Revoga o token no PostgreSQL antes de limpar a sessão
             if st.session_state.get("auth_token"):
                 db.delete_session_token(st.session_state.auth_token)
             if saved_cookie_token:
                 db.delete_session_token(saved_cookie_token)
 
             for key in [
-                "user", "auth_token", "grid", "history", "last_click",
+                "user", "auth_token", "grid", "history", "redo_stack", "last_click",
                 "pending_color_code", "selected_color_label", "viewing_profile_id",
-                "assembly_completed_codes", "assembly_color_idx", "mission_grid_marked"
+                "assembly_completed_codes", "assembly_color_idx", "mission_grid_marked",
             ]:
                 st.session_state.pop(key, None)
 
@@ -434,7 +443,7 @@ else:
     with g_c1:
         st.markdown(
             "<div class='guest-bar'>🎨 <strong>Hama Beads Studio (Modo Visitante)</strong> — Crie moldes e explore a galeria livremente. Entre ou crie uma conta para salvar, publicar e subir de patente!</div>",
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
     with g_c2:
         btn_txt = "Fechar Login" if st.session_state.show_auth_panel else "🔑 Entrar / Criar Conta"
@@ -507,19 +516,19 @@ tab_studio, tab_community, tab_profile, tab_bom, tab_stock, tab_orders = st.tabs
     "👤 Perfis & Missões",
     "📋 Lista de Materiais",
     "📦 Estoque & Paleta",
-    "💰 Preços & Pedidos"
+    "💰 Preços & Pedidos",
 ])
 
 
-# ==============================================================================
-# FRAGMENTO 1: EDITOR DO ESTÚDIO (PINTURA RÁPIDA + PALETA CLICÁVEL + ESPELHAR)
-# ==============================================================================
 @st.fragment
 def render_studio_workspace():
+    if not palette_list:
+        st.error("Nenhuma cor disponível na paleta.")
+        return
+
     color_labels = [f"{c['code']} - {c['name']}" for c in palette_list]
     code_to_label = {c["code"]: f"{c['code']} - {c['name']}" for c in palette_list}
 
-    # Aplica cor pendente vinda da paleta rápida ou conta-gotas antes de instanciar o selectbox
     if st.session_state.pending_color_code in code_to_label:
         st.session_state.selected_color_label = code_to_label[st.session_state.pending_color_code]
         st.session_state.pending_color_code = None
@@ -538,7 +547,7 @@ def render_studio_workspace():
             "2 Placas (até 58 pinos — peça média)": 58,
             "3 Placas (até 87 pinos — quadro grande)": 87,
             "4 Placas (até 116 pinos — painel máximo)": 116,
-            "Personalizado (digitar pinos)": 0
+            "Personalizado (digitar pinos)": 0,
         }
         selected_preset = st.selectbox("Tamanho da Placa (lado maior)", list(board_presets.keys()))
 
@@ -551,12 +560,12 @@ def render_studio_workspace():
         img_type = c_mode.selectbox(
             "Estilo da Arte",
             ["pixel", "photo"],
-            format_func=lambda x: "Pixel Art" if x == "pixel" else "Foto / Ilustração"
+            format_func=lambda x: "Pixel Art" if x == "pixel" else "Foto / Ilustração",
         )
         bead_size_mm = c_bead.selectbox(
             "Tipo de Bead",
             [5.0, 2.5],
-            format_func=lambda x: "Midi (5 mm)" if x == 5.0 else "Mini (2,5 mm)"
+            format_func=lambda x: "Midi (5 mm)" if x == 5.0 else "Mini (2,5 mm)",
         )
 
         max_colors = st.slider(
@@ -564,7 +573,7 @@ def render_studio_workspace():
             min_value=0,
             max_value=24,
             value=0,
-            help="Ideal para fotos e ilustrações: agrupa tons parecidos e economiza cores de beads."
+            help="Ideal para fotos e ilustrações: agrupa tons parecidos e economiza cores de beads.",
         )
 
         remove_bg = st.checkbox("Remover fundo branco automaticamente", value=True)
@@ -589,7 +598,7 @@ def render_studio_workspace():
                     img_type,
                     remove_white_bg=remove_bg,
                     white_threshold=white_thresh,
-                    max_colors=max_colors
+                    max_colors=max_colors,
                 )
                 st.session_state.grid = new_grid
                 st.session_state.last_click = None
@@ -615,41 +624,39 @@ def render_studio_workspace():
         tool_mode = st.radio(
             "Ferramenta:",
             ["Pintar", "Apagar", "Balde (Preencher)", "Conta-gotas"],
-            horizontal=True
+            horizontal=True,
         )
 
-        # Seletor completo + barra da cor ativa
         selected_label = st.selectbox(
             "Cor ativa",
             color_labels,
-            key="selected_color_label"
+            key="selected_color_label",
         )
-        selected_code = selected_label.split(" - ")[0]
-        sel_info = palette_map[selected_code]
+        selected_code = selected_label.split(" - ", 1)[0]
+        sel_info = get_color_info(selected_code, prefer_local=True)
 
         st.markdown(
             f"<div style='background-color:rgb({sel_info['r']},{sel_info['g']},{sel_info['b']}); "
             f"height:28px; border-radius:8px; border:1px solid rgba(255,255,255,0.28); margin-bottom:10px;'></div>",
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
 
-        # Paleta Clicável Rápida (Cores presentes na arte atual + Básicas)
         counts_now = gl.count_beads(st.session_state.grid)
         if counts_now:
             st.caption("🎨 Paleta rápida — Cores desta arte (1 clique):")
-            art_codes = [code for code, _ in sorted(counts_now.items(), key=lambda x: -x[1]) if code in palette_map][:12]
+            art_codes = [code for code, _ in sorted(counts_now.items(), key=lambda x: -x[1])][:12]
             cols_per_row = 4
             for row_start in range(0, len(art_codes), cols_per_row):
                 row_slice = art_codes[row_start:row_start + cols_per_row]
                 sw_cols = st.columns(cols_per_row)
                 for idx, code in enumerate(row_slice):
-                    c_info = palette_map[code]
+                    c_info = get_color_info(code, prefer_local=True)
                     is_active = (code == selected_code)
                     bar_cls = "swatch-active" if is_active else "swatch-bar"
                     with sw_cols[idx]:
                         st.markdown(
                             f"<div class='{bar_cls}' style='background:rgb({c_info['r']},{c_info['g']},{c_info['b']});'></div>",
-                            unsafe_allow_html=True
+                            unsafe_allow_html=True,
                         )
                         btn_lbl = f"✓ {code}" if is_active else code
                         if st.button(btn_lbl, key=f"qart_{code}", use_container_width=True, help=c_info["name"]):
@@ -662,39 +669,45 @@ def render_studio_workspace():
                 row_slice = quick_codes[row_start:row_start + 4]
                 sw_cols = st.columns(4)
                 for idx, code in enumerate(row_slice):
-                    c_info = palette_map[code]
+                    c_info = get_color_info(code, prefer_local=True)
                     is_active = (code == selected_code)
                     bar_cls = "swatch-active" if is_active else "swatch-bar"
                     with sw_cols[idx]:
                         st.markdown(
                             f"<div class='{bar_cls}' style='background:rgb({c_info['r']},{c_info['g']},{c_info['b']});'></div>",
-                            unsafe_allow_html=True
+                            unsafe_allow_html=True,
                         )
                         btn_lbl = f"✓ {code}" if is_active else code
                         if st.button(btn_lbl, key=f"qbase_{code}", use_container_width=True, help=c_info["name"]):
                             st.session_state.pending_color_code = code
                             st.rerun(scope="fragment")
 
-        # Controles de Desfazer, Espelhar e Girar
-        t1, t2, t3, t4 = st.columns(4)
+        t1, t2, t3, t4, t5 = st.columns(5)
         if t1.button("↩️", help="Desfazer", disabled=(len(st.session_state.history) == 0), use_container_width=True):
+            st.session_state.redo_stack.append(copy.deepcopy(st.session_state.grid))
             st.session_state.grid = st.session_state.history.pop()
             st.session_state.last_click = None
             st.rerun(scope="fragment")
 
-        if t2.button("↔️", help="Espelhar Horizontalmente (útil antes de passar a ferro)", use_container_width=True):
+        if t2.button("↪️", help="Refazer", disabled=(len(st.session_state.redo_stack) == 0), use_container_width=True):
+            push_history(clear_redo=False)
+            st.session_state.grid = st.session_state.redo_stack.pop()
+            st.session_state.last_click = None
+            st.rerun(scope="fragment")
+
+        if t3.button("↔️", help="Espelhar Horizontalmente", use_container_width=True):
             push_history()
             st.session_state.grid = gl.flip_grid_horizontal(st.session_state.grid)
             st.session_state.last_click = None
             st.rerun(scope="fragment")
 
-        if t3.button("↕️", help="Espelhar Verticalmente", use_container_width=True):
+        if t4.button("↕️", help="Espelhar Verticalmente", use_container_width=True):
             push_history()
             st.session_state.grid = gl.flip_grid_vertical(st.session_state.grid)
             st.session_state.last_click = None
             st.rerun(scope="fragment")
 
-        if t4.button("🔄", help="Girar 90° no sentido horário", use_container_width=True):
+        if t5.button("🔄", help="Girar 90° no sentido horário", use_container_width=True):
             push_history()
             st.session_state.grid = gl.rotate_grid_90(st.session_state.grid)
             st.session_state.last_click = None
@@ -705,15 +718,14 @@ def render_studio_workspace():
             "Visualização",
             ["beads", "squares"],
             format_func=lambda x: "Beads (Redondo)" if x == "beads" else "Quadrados",
-            label_visibility="collapsed"
+            label_visibility="collapsed",
         )
         show_codes_canvas = c_v2.checkbox("Códigos", value=False)
 
     with col_canvas:
         counts = gl.count_beads(st.session_state.grid)
         total_pieces = sum(counts.values())
-        h_curr = len(st.session_state.grid)
-        w_curr = len(st.session_state.grid[0])
+        w_curr, h_curr = get_grid_dims(st.session_state.grid)
         art_r, art_ic, art_xp = gl.calculate_art_difficulty(st.session_state.grid, palette_map)
 
         width_cm = (w_curr * bead_size_mm) / 10.0
@@ -728,7 +740,7 @@ def render_studio_workspace():
             "Zoom da Grade",
             options=["Celular", "Ajustar à Tela", "Médio", "Detalhe"],
             value="Ajustar à Tela",
-            help="No celular, selecione 'Celular' para caber certinho na tela sem cortar."
+            help="No celular, selecione 'Celular' para caber certinho na tela sem cortar.",
         )
         if zoom_mode == "Celular":
             cell_px = max(8, min(18, 330 // max(w_curr, h_curr, 1)))
@@ -741,11 +753,11 @@ def render_studio_workspace():
 
         preview_img = gl.render_grid_image(
             st.session_state.grid,
-            palette_map,
+            global_palette_map,
             mode=view_style,
             cell_size=cell_px,
             show_guides=True,
-            show_codes=show_codes_canvas
+            show_codes=show_codes_canvas,
         )
 
         coords = streamlit_image_coordinates(preview_img, key="interactive_board", use_column_width=False)
@@ -760,7 +772,7 @@ def render_studio_workspace():
                 if 0 <= gy < h_curr and 0 <= gx < w_curr:
                     if tool_mode == "Conta-gotas":
                         picked = st.session_state.grid[gy][gx]
-                        if picked and picked in palette_map:
+                        if picked:
                             st.session_state.pending_color_code = picked
                             st.rerun(scope="fragment")
                     elif tool_mode == "Balde (Preencher)":
@@ -783,9 +795,6 @@ def render_studio_workspace():
                             st.rerun(scope="fragment")
 
 
-# ==============================================================================
-# FRAGMENTO 2: MODO DE MONTAGEM COR POR COR (INSTANTÂNEO)
-# ==============================================================================
 @st.fragment
 def render_assembly_mode():
     counts = gl.count_beads(st.session_state.grid)
@@ -793,11 +802,9 @@ def render_assembly_mode():
         st.info("Crie ou carregue uma arte no Estúdio para usar o Modo de Montagem.")
         return
 
-    # Ordena da cor com mais peças para a com menos peças (padrão prático de montagem)
     ordered_colors = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
     ordered_codes = [c for c, _ in ordered_colors]
 
-    # Limpa códigos concluídos que não existem mais na grade atual
     st.session_state.assembly_completed_codes &= set(ordered_codes)
 
     if st.session_state.assembly_color_idx >= len(ordered_codes):
@@ -834,7 +841,7 @@ def render_assembly_mode():
     with nav_mid:
         step_labels = []
         for idx, (code, qty) in enumerate(ordered_colors):
-            info = palette_map.get(code, {"name": "Desconhecida"})
+            info = get_color_info(code, prefer_local=True)
             mark = "✅ " if code in st.session_state.assembly_completed_codes else ""
             step_labels.append(f"{mark}Passo {idx + 1}/{len(ordered_colors)} — {code} ({info['name']}) • {qty} beads")
 
@@ -842,7 +849,7 @@ def render_assembly_mode():
             "Selecionar cor da montagem",
             step_labels,
             index=st.session_state.assembly_color_idx,
-            label_visibility="collapsed"
+            label_visibility="collapsed",
         )
         new_idx = step_labels.index(chosen_step)
         if new_idx != st.session_state.assembly_color_idx:
@@ -850,7 +857,7 @@ def render_assembly_mode():
             st.rerun(scope="fragment")
 
     active_code, active_qty = ordered_colors[st.session_state.assembly_color_idx]
-    active_info = palette_map.get(active_code, {"name": "Desconhecida", "r": 120, "g": 120, "b": 120})
+    active_info = get_color_info(active_code, prefer_local=True)
     is_done = active_code in st.session_state.assembly_completed_codes
 
     c_info_col, c_board_col = st.columns([1, 2.2])
@@ -862,7 +869,7 @@ def render_assembly_mode():
             f"<h3 style='margin:0;'>{active_code} — {active_info['name']}</h3>"
             f"<p style='font-size:1.08rem; margin:6px 0 0 0; color:#E2E8F0;'>Coloque <strong>{active_qty} beads</strong> nas posições destacadas em amarelo.</p>"
             f"</div>",
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
         st.write("")
         toggle_label = "✅ Cor concluída! (Clique para desmarcar)" if is_done else "☑️ Marcar cor como concluída e avançar"
@@ -878,38 +885,31 @@ def render_assembly_mode():
         st.divider()
         st.caption("Resumo das cores:")
         for idx, (code, qty) in enumerate(ordered_colors):
-            info = palette_map.get(code, {"name": "Desconhecida"})
+            info = get_color_info(code, prefer_local=True)
             icon = "✅" if code in st.session_state.assembly_completed_codes else ("👉" if idx == st.session_state.assembly_color_idx else "⬜")
             st.markdown(f"{icon} **{code}** ({info['name']}) — `{qty}x`")
 
     with c_board_col:
         display_grid = gl.flip_grid_horizontal(st.session_state.grid) if mirror_for_ironing else st.session_state.grid
-        h_g = len(display_grid)
-        w_g = len(display_grid[0])
+        w_g, h_g = get_grid_dims(display_grid)
         cell_px = max(12, min(24, 620 // max(w_g, h_g, 1)))
 
         guided_img = gl.render_grid_image(
             display_grid,
-            palette_map,
+            global_palette_map,
             mode="beads",
             cell_size=cell_px,
             show_guides=True,
             show_codes=False,
             highlight_code=active_code,
-            completed_codes=st.session_state.assembly_completed_codes
+            completed_codes=st.session_state.assembly_completed_codes,
         )
         st.image(guided_img, use_container_width=True)
 
 
-# ==============================================================================
-# ABA 1: ESTÚDIO & EDITOR
-# ==============================================================================
 with tab_studio:
     render_studio_workspace()
 
-# ==============================================================================
-# ABA 2: COMUNIDADE & VITRINE SEM GRADE
-# ==============================================================================
 with tab_community:
     f_col1, f_col2, f_col3 = st.columns([2, 1.2, 1.3])
     with f_col1:
@@ -919,7 +919,7 @@ with tab_community:
             "Ordenar por",
             ["recent", "likes", "views"],
             format_func=lambda x: {"recent": "🕒 Mais Recentes", "likes": "❤️ Mais Curtidos", "views": "👁️ Mais Vistos"}[x],
-            label_visibility="collapsed"
+            label_visibility="collapsed",
         )
     with f_col3:
         with st.popover("📤 Publicar Minha Arte", use_container_width=True):
@@ -938,8 +938,7 @@ with tab_community:
                         elif total_b == 0:
                             st.error("Sua grade atual está vazia! Crie uma arte no Estúdio primeiro.")
                         else:
-                            h_g = len(st.session_state.grid)
-                            w_g = len(st.session_state.grid[0])
+                            w_g, h_g = get_grid_dims(st.session_state.grid)
                             db.publish_community_post(uid, post_title, post_desc, w_g, h_g, st.session_state.grid, art_rank, xp_rew)
                             st.success(f"Publicado! Você ganhou +{xp_rew} XP!")
                             st.rerun()
@@ -965,7 +964,7 @@ with tab_community:
                     av_html = render_avatar_html({
                         "name": post["author_name"],
                         "avatar_color": post["author_color"],
-                        "avatar_base64": post.get("author_avatar")
+                        "avatar_base64": post.get("author_avatar"),
                     }, size=40)
 
                     hc1, hc2 = st.columns([3, 1.3])
@@ -976,7 +975,7 @@ with tab_community:
                             f"<div><strong>{post['author_name']}</strong><br>"
                             f"<span style='font-size:0.78rem; opacity:0.85;'>{author_rank['icon']} {author_rank['title']}</span></div>"
                             f"</div>",
-                            unsafe_allow_html=True
+                            unsafe_allow_html=True,
                         )
                     with hc2:
                         if st.button("👤 Perfil", key=f"vis_{post['id']}", use_container_width=True):
@@ -989,7 +988,7 @@ with tab_community:
                         f"<span style='font-size:1.15rem; font-weight:700;'>{post['title']}</span> "
                         f"<span class='art-rank-tag'>{post.get('art_rank', 'Rank B')}</span>"
                         f"</div>",
-                        unsafe_allow_html=True
+                        unsafe_allow_html=True,
                     )
                     if post["description"]:
                         st.caption(post["description"])
@@ -1036,9 +1035,6 @@ with tab_community:
                                         db.add_post_comment(post["id"], uid, new_comm)
                                         st.rerun()
 
-# ==============================================================================
-# ABA 3: PERFIS VISITÁVEIS, FOTO DE PERFIL, PATENTES & MISSÕES
-# ==============================================================================
 with tab_profile:
     all_users = db.get_all_users()
     if not all_users:
@@ -1066,90 +1062,88 @@ with tab_profile:
         sel_col3.caption(f"Link do perfil: `?perfil={st.session_state.viewing_profile_id}`")
 
         viewed_user = db.get_user_profile(st.session_state.viewing_profile_id)
-        v_rank = db.get_rank_info(viewed_user["xp"])
-        is_own_profile = is_logged_in and (viewed_user["id"] == uid)
+        if viewed_user:
+            v_rank = db.get_rank_info(viewed_user["xp"])
+            is_own_profile = is_logged_in and (viewed_user["id"] == uid)
 
-        av_big = render_avatar_html(viewed_user, size=76)
-        st.markdown(f"""
-            <div class="profile-header">
-                <div style="display:flex; align-items:center; gap:18px;">
-                    {av_big}
-                    <div>
-                        <h2 style="margin:0; color:white;">{viewed_user['name']}</h2>
-                        <span class="rank-pill">{v_rank['icon']} {v_rank['title']} • Nível {v_rank['level']} • {viewed_user['xp']} XP</span>
-                        <p style="margin:8px 0 0 0; color:#CBD5E1;">{viewed_user['bio']}</p>
+            av_big = render_avatar_html(viewed_user, size=76)
+            st.markdown(f"""
+                <div class="profile-header">
+                    <div style="display:flex; align-items:center; gap:18px;">
+                        {av_big}
+                        <div>
+                            <h2 style="margin:0; color:white;">{viewed_user['name']}</h2>
+                            <span class="rank-pill">{v_rank['icon']} {v_rank['title']} • Nível {v_rank['level']} • {viewed_user['xp']} XP</span>
+                            <p style="margin:8px 0 0 0; color:#CBD5E1;">{viewed_user['bio']}</p>
+                        </div>
                     </div>
                 </div>
-            </div>
-        """, unsafe_allow_html=True)
+            """, unsafe_allow_html=True)
 
-        col_p_left, col_p_right = st.columns([1.2, 2])
+            col_p_left, col_p_right = st.columns([1.2, 2])
 
-        with col_p_left:
-            if is_own_profile:
-                st.subheader("🎯 Missões Diárias")
-                missions = db.get_daily_missions_status(uid)
-                for m in missions:
-                    status_icon = "✅" if m["completed"] else "⬜"
-                    st.markdown(f"{status_icon} **{m['title']}** — `+{m['xp']} XP`")
+            with col_p_left:
+                if is_own_profile:
+                    st.subheader("🎯 Missões Diárias")
+                    missions = db.get_daily_missions_status(uid)
+                    for m in missions:
+                        status_icon = "✅" if m["completed"] else "⬜"
+                        st.markdown(f"{status_icon} **{m['title']}** — `+{m['xp']} XP`")
 
-                st.divider()
-                st.subheader("📸 Foto & Dados do Perfil")
-                if st.button("🎨 Usar Arte Atual do Estúdio como Foto de Perfil", use_container_width=True):
-                    total_b = sum(gl.count_beads(st.session_state.grid).values())
-                    if total_b == 0:
-                        st.error("Crie uma arte no Estúdio primeiro!")
-                    else:
-                        art_av = gl.render_showcase_image(st.session_state.grid, palette_map, max_dim=180)
-                        b64_str = image_to_base64_avatar(art_av)
-                        db.update_user_profile(uid, current_user["name"], current_user["bio"], current_user["avatar_color"], avatar_base64=b64_str)
-                        st.success("Foto de perfil atualizada com sua pixel art!")
-                        st.rerun()
-
-                with st.form("edit_profile_form"):
-                    new_name = st.text_input("Nome de Exibição", value=current_user["name"])
-                    new_bio = st.text_area("Bio / Sobre meu Ateliê", value=current_user["bio"])
-                    new_color = st.color_picker("Cor de Destaque", value=current_user["avatar_color"])
-                    avatar_file = st.file_uploader("Enviar Nova Foto de Perfil (PNG/JPG)", type=["png", "jpg", "jpeg"])
-
-                    if st.form_submit_button("Salvar Alterações", type="primary", use_container_width=True):
-                        if new_name.strip():
-                            b64_upload = None
-                            if avatar_file is not None:
-                                pil_up = Image.open(avatar_file)
-                                b64_upload = image_to_base64_avatar(pil_up)
-                            db.update_user_profile(uid, new_name, new_bio, new_color, avatar_base64=b64_upload)
-                            st.success("Perfil atualizado!")
+                    st.divider()
+                    st.subheader("📸 Foto & Dados do Perfil")
+                    if st.button("🎨 Usar Arte Atual do Estúdio como Foto de Perfil", use_container_width=True):
+                        total_b = sum(gl.count_beads(st.session_state.grid).values())
+                        if total_b == 0:
+                            st.error("Crie uma arte no Estúdio primeiro!")
+                        else:
+                            art_av = gl.render_showcase_image(st.session_state.grid, global_palette_map, max_dim=180)
+                            b64_str = image_to_base64_avatar(art_av)
+                            db.update_user_profile(uid, current_user["name"], current_user["bio"], current_user["avatar_color"], avatar_base64=b64_str)
+                            st.success("Foto de perfil atualizada com sua pixel art!")
                             st.rerun()
 
-            st.subheader("🏅 Tabela de Patentes")
-            for req_xp, r_title, r_icon in db.RANKS:
-                unlocked = "✅" if viewed_user["xp"] >= req_xp else "🔒"
-                st.write(f"{unlocked} {r_icon} **{r_title}** — `{req_xp} XP`")
+                    with st.form("edit_profile_form"):
+                        new_name = st.text_input("Nome de Exibição", value=current_user["name"])
+                        new_bio = st.text_area("Bio / Sobre meu Ateliê", value=current_user["bio"])
+                        new_color = st.color_picker("Cor de Destaque", value=current_user["avatar_color"])
+                        avatar_file = st.file_uploader("Enviar Nova Foto de Perfil (PNG/JPG)", type=["png", "jpg", "jpeg"])
 
-        with col_p_right:
-            st.subheader(f"🖼️ Galeria de {viewed_user['name']}")
-            user_posts = db.get_community_posts(uid, author_id=viewed_user["id"])
-            if not user_posts:
-                st.info("Este artesão ainda não publicou nenhum trabalho.")
-            else:
-                g_cols = st.columns(2)
-                for idx, up in enumerate(user_posts):
-                    with g_cols[idx % 2]:
-                        with st.container(border=True):
-                            st.markdown(f"**{up['title']}** <span class='art-rank-tag'>{up.get('art_rank', 'Rank B')}</span>", unsafe_allow_html=True)
-                            st.caption(f"👁️ {up.get('views', 1)} • ❤️ {up['likes_count']}")
-                            st.image(gl.render_showcase_image(up["grid"], global_palette_map, max_dim=320), use_container_width=True)
-                            if st.button("📥 Abrir no Estúdio", key=f"prof_imp_{up['id']}", use_container_width=True):
-                                push_history()
-                                st.session_state.grid = up["grid"]
-                                st.session_state.last_click = None
-                                reset_assembly_progress()
-                                st.toast("Molde carregado no Estúdio!")
+                        if st.form_submit_button("Salvar Alterações", type="primary", use_container_width=True):
+                            if new_name.strip():
+                                b64_upload = None
+                                if avatar_file is not None:
+                                    pil_up = Image.open(avatar_file)
+                                    b64_upload = image_to_base64_avatar(pil_up)
+                                db.update_user_profile(uid, new_name, new_bio, new_color, avatar_base64=b64_upload)
+                                st.success("Perfil atualizado!")
+                                st.rerun()
 
-# ==============================================================================
-# ABA 4: LISTA DE MATERIAIS, FOLHA IMPRIMÍVEL & MODO DE MONTAGEM COR POR COR
-# ==============================================================================
+                st.subheader("🏅 Tabela de Patentes")
+                for req_xp, r_title, r_icon in db.RANKS:
+                    unlocked = "✅" if viewed_user["xp"] >= req_xp else "🔒"
+                    st.write(f"{unlocked} {r_icon} **{r_title}** — `{req_xp} XP`")
+
+            with col_p_right:
+                st.subheader(f"🖼️ Galeria de {viewed_user['name']}")
+                user_posts = db.get_community_posts(uid, author_id=viewed_user["id"])
+                if not user_posts:
+                    st.info("Este artesão ainda não publicou nenhum trabalho.")
+                else:
+                    g_cols = st.columns(2)
+                    for idx, up in enumerate(user_posts):
+                        with g_cols[idx % 2]:
+                            with st.container(border=True):
+                                st.markdown(f"**{up['title']}** <span class='art-rank-tag'>{up.get('art_rank', 'Rank B')}</span>", unsafe_allow_html=True)
+                                st.caption(f"👁️ {up.get('views', 1)} • ❤️ {up['likes_count']}")
+                                st.image(gl.render_showcase_image(up["grid"], global_palette_map, max_dim=320), use_container_width=True)
+                                if st.button("📥 Abrir no Estúdio", key=f"prof_imp_{up['id']}", use_container_width=True):
+                                    push_history()
+                                    st.session_state.grid = up["grid"]
+                                    st.session_state.last_click = None
+                                    reset_assembly_progress()
+                                    st.toast("Molde carregado no Estúdio!")
+
 with tab_bom:
     sub_assembly, sub_sheet = st.tabs(["🧩 Modo de Montagem Cor por Cor", "📋 Tabela & Folha para Impressão"])
 
@@ -1166,8 +1160,8 @@ with tab_bom:
             bom_data = []
             missing_any = False
             for code, needed in sorted(counts.items()):
-                info = palette_map.get(code, {"name": "Desconhecida", "stock": 0})
-                in_stock = info["stock"]
+                info = get_color_info(code, prefer_local=True)
+                in_stock = int(info.get("stock", 0))
                 diff = in_stock - needed
                 status = "OK" if diff >= 0 else f"Faltam {abs(diff)}"
                 if diff < 0:
@@ -1186,7 +1180,7 @@ with tab_bom:
             st.dataframe(pd.DataFrame(bom_data), use_container_width=True, hide_index=True)
 
             show_codes_sheet = st.checkbox("Exibir códigos das cores dentro dos quadrados do molde", value=True)
-            sheet_img = gl.render_printable_sheet(st.session_state.grid, palette_map, show_codes=show_codes_sheet)
+            sheet_img = gl.render_printable_sheet(st.session_state.grid, global_palette_map, show_codes=show_codes_sheet)
 
             if not is_logged_in:
                 require_login_prompt("baixar a Folha de Molde para impressão e controlar seu estoque")
@@ -1199,8 +1193,11 @@ with tab_bom:
                 col_b1, col_b2 = st.columns(2)
                 with col_b1:
                     if st.button("Descontar Peças do Estoque", use_container_width=True):
-                        db.deduct_stock_batch(uid, counts)
-                        st.success("Estoque atualizado!")
+                        shortages = db.deduct_stock_batch(uid, counts, allow_floor_zero=True)
+                        if shortages:
+                            st.warning("Estoque descontado até zero; algumas cores ficaram em falta: " + ", ".join(shortages.keys()))
+                        else:
+                            st.success("Estoque atualizado!")
                         st.rerun()
 
                 with col_b2:
@@ -1212,32 +1209,26 @@ with tab_bom:
                         file_name="molde_hama_completo.png",
                         mime="image/png",
                         type="primary",
-                        use_container_width=True
+                        use_container_width=True,
                     )
 
             st.divider()
             st.image(sheet_img, use_container_width=True)
 
-# ==============================================================================
-# ABA 5: ESTOQUE & PALETA
-# ==============================================================================
 with tab_stock:
     if not is_logged_in:
         require_login_prompt("controlar seu estoque de beads e cadastrar cores personalizadas")
     else:
-        low_stock = [c for c in palette_list if c["stock"] <= c["min_stock"]]
+        low_stock = [c for c in palette_list if int(c["stock"]) <= int(c["min_stock"])]
         if low_stock:
             st.error(f"Reposição necessária: {len(low_stock)} cor(es) abaixo do mínimo ({', '.join([c['code'] for c in low_stock])}).")
 
         col_s1, col_s2 = st.columns([1, 2])
         with col_s1:
             st.subheader("Ajustar Saldo")
-            s_code = st.selectbox(
-                "Cor",
-                [f"{c['code']} - {c['name']}" for c in palette_list],
-                key="stock_sel"
-            ).split(" - ")[0]
-            current_qty = palette_map[s_code]["stock"]
+            stock_labels = [f"{c['code']} - {c['name']}" for c in palette_list]
+            s_code = st.selectbox("Cor", stock_labels, key="stock_sel").split(" - ", 1)[0]
+            current_qty = int(get_color_info(s_code, prefer_local=True).get("stock", 0))
             st.write(f"Saldo atual: **{current_qty} beads**")
 
             op = st.radio("Tipo de Ajuste", ["Adicionar (Compra)", "Definir Saldo Exato"])
@@ -1279,15 +1270,12 @@ with tab_stock:
                     "RGB": f"({c['r']}, {c['g']}, {c['b']})",
                     "Saldo": c["stock"],
                     "Mínimo": c["min_stock"],
-                    "Status": "Repor" if c["stock"] <= c["min_stock"] else "OK"
+                    "Status": "Repor" if int(c["stock"]) <= int(c["min_stock"]) else "OK",
                 }
                 for c in palette_list
             ])
             st.dataframe(df_stock, use_container_width=True, hide_index=True)
 
-# ==============================================================================
-# ABA 6: PRECIFICAÇÃO, PROJETOS & PEDIDOS
-# ==============================================================================
 with tab_orders:
     col_o1, col_o2 = st.columns([1, 1.4])
 
@@ -1304,8 +1292,8 @@ with tab_orders:
 
         res = pricing.calculate_price(total_beads, cost_1k, extras, mins, hourly, margin)
         st.info(
-            f"Material: R$ {res['beads_cost']:.2f} | Mão de obra: R$ {res['labor_cost']:.2f}\n\n"
-            f"**Preço Sugerido: R$ {res['final_price']:.2f}**"
+            f"Material: R$ {res['beads_cost']:.2f} | Acabamentos: R$ {res['extras_cost']:.2f} | Mão de obra: R$ {res['labor_cost']:.2f}\n\n"
+            f"**Preço Sugerido: R$ {res['final_price']:.2f}** (Lucro estimado: R$ {res['estimated_profit']:.2f})"
         )
 
         st.divider()
@@ -1317,9 +1305,10 @@ with tab_orders:
             if st.button("Salvar Projeto Privado (+30 XP)", type="primary", use_container_width=True):
                 if not proj_name.strip():
                     st.error("Digite um nome para o projeto.")
+                elif total_beads == 0:
+                    st.error("Crie ou carregue uma arte antes de salvar o projeto.")
                 else:
-                    h = len(st.session_state.grid)
-                    w = len(st.session_state.grid[0])
+                    w, h = get_grid_dims(st.session_state.grid)
                     db.save_project(uid, proj_name.strip(), w, h, st.session_state.grid, res["final_price"])
                     st.success("Projeto salvo! +30 XP ganhos!")
                     st.rerun()
@@ -1358,9 +1347,9 @@ with tab_orders:
                     p_map = {f"#{p['id']} - {p['name']}": p for p in projects}
                     p_choice = st.selectbox("Projeto", list(p_map.keys()))
                     proj_id = p_map[p_choice]["id"]
-                    default_price = p_map[p_choice]["estimated_price"] or 25.0
+                    default_price = float(p_map[p_choice]["estimated_price"] or 25.0)
 
-                price_charged = st.number_input("Valor Cobrado (R$)", min_value=0.0, value=float(default_price))
+                price_charged = st.number_input("Valor Cobrado (R$)", min_value=0.0, value=default_price)
                 notes = st.text_input("Observações (prazo, tipo de argola, embalagem)")
 
                 if st.form_submit_button("Criar Pedido", use_container_width=True):
@@ -1381,14 +1370,21 @@ with tab_orders:
                         st.write(f"**Obs:** {o['notes']}")
 
                     statuses = ["Pendente", "Em produção", "Pronto", "Entregue"]
-                    new_st = st.selectbox("Status", statuses, index=statuses.index(o["status"]), key=f"st_{o['id']}")
+                    current_st = o["status"] if o["status"] in statuses else "Pendente"
+                    new_st = st.selectbox("Status", statuses, index=statuses.index(current_st), key=f"st_{o['id']}")
 
                     if st.button("Atualizar Pedido", key=f"upd_{o['id']}"):
                         if new_st == "Em produção" and o["stock_deducted"] == 0 and o["grid_json"]:
-                            grid_data = json.loads(o["grid_json"])
-                            db.deduct_stock_batch(uid, gl.count_beads(grid_data))
+                            try:
+                                grid_data = json.loads(o["grid_json"])
+                            except Exception:
+                                grid_data = []
+                            shortages = db.deduct_stock_batch(uid, gl.count_beads(grid_data), allow_floor_zero=True)
                             db.update_order_status(uid, o["id"], new_st, mark_deducted=True)
-                            st.warning("Pedido em produção — peças descontadas automaticamente do estoque!")
+                            if shortages:
+                                st.warning("Pedido em produção — estoque descontado; atenção às cores em falta: " + ", ".join(shortages.keys()))
+                            else:
+                                st.warning("Pedido em produção — peças descontadas automaticamente do estoque!")
                         else:
                             db.update_order_status(uid, o["id"], new_st)
                             st.success("Status atualizado!")
