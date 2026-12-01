@@ -1,5 +1,6 @@
 streamlit>=1.35.0
 streamlit-image-coordinates>=0.1.6
+xtra-streamlit-components>=0.1.71
 pillow>=10.0.0
 numpy>=1.26.0
 pandas>=2.0.0
