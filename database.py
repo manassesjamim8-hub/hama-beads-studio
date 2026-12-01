@@ -95,6 +95,22 @@ def revoke_session_token(token: str):
         conn.commit()
 
 
+def _hex_to_rgb(hex_str: str) -> tuple[int, int, int]:
+    cleaned = str(hex_str or "#FFFFFF").strip().lstrip("#")
+    if len(cleaned) == 3:
+        cleaned = "".join(ch * 2 for ch in cleaned)
+    if len(cleaned) != 6:
+        return (255, 255, 255)
+    try:
+        return (
+            int(cleaned[0:2], 16),
+            int(cleaned[2:4], 16),
+            int(cleaned[4:6], 16),
+        )
+    except ValueError:
+        return (255, 255, 255)
+
+
 def _normalize_palette(items):
     normalized = []
     if isinstance(items, str):
@@ -107,13 +123,17 @@ def _normalize_palette(items):
     for idx, item in enumerate(items, start=1):
         if not isinstance(item, dict):
             continue
-        hex_val = item.get("hex") or item.get("color") or "#FFFFFF"
-        code_val = item.get("code") or item.get("id") or f"H{idx:02d}"
-        name_val = item.get("name") or code_val
+        hex_val = str(item.get("hex") or item.get("color") or "#FFFFFF")
+        code_val = str(item.get("code") or item.get("id") or f"H{idx:02d}")
+        name_val = str(item.get("name") or code_val)
+        r, g, b = _hex_to_rgb(hex_val)
         entry = dict(item)
-        entry["code"] = str(code_val)
-        entry["name"] = str(name_val)
-        entry["hex"] = str(hex_val)
+        entry["code"] = code_val
+        entry["name"] = name_val
+        entry["hex"] = hex_val
+        entry["r"] = int(item.get("r") if item.get("r") is not None else r)
+        entry["g"] = int(item.get("g") if item.get("g") is not None else g)
+        entry["b"] = int(item.get("b") if item.get("b") is not None else b)
         normalized.append(entry)
     return normalized
 
