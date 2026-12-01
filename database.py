@@ -92,3 +92,39 @@ def revoke_session_token(token: str):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM user_sessions WHERE session_token = %s", (token,))
         conn.commit()
+
+
+def get_palette(user_id=None):
+    default_palette = [
+        {"name": "Branco", "hex": "#FFFFFF"},
+        {"name": "Preto", "hex": "#111827"},
+        {"name": "Vermelho", "hex": "#EF4444"},
+        {"name": "Laranja", "hex": "#F97316"},
+        {"name": "Amarelo", "hex": "#EAB308"},
+        {"name": "Verde", "hex": "#22C55E"},
+        {"name": "Azul", "hex": "#3B82F6"},
+        {"name": "Roxo", "hex": "#A855F7"},
+        {"name": "Rosa", "hex": "#EC4899"},
+        {"name": "Marrom", "hex": "#92400E"},
+        {"name": "Cinza", "hex": "#9CA3AF"},
+    ]
+    if not user_id:
+        return default_palette
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT palette_data
+                    FROM user_palettes
+                    WHERE user_id = %s
+                    LIMIT 1
+                    """,
+                    (user_id,),
+                )
+                row = cur.fetchone()
+                if row and row.get("palette_data"):
+                    return row["palette_data"]
+    except Exception:
+        pass
+    return default_palette
