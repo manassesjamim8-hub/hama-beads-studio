@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -94,20 +95,43 @@ def revoke_session_token(token: str):
         conn.commit()
 
 
+def _normalize_palette(items):
+    normalized = []
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except Exception:
+            return []
+    if not isinstance(items, list):
+        return []
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            continue
+        hex_val = item.get("hex") or item.get("color") or "#FFFFFF"
+        code_val = item.get("code") or item.get("id") or f"H{idx:02d}"
+        name_val = item.get("name") or code_val
+        entry = dict(item)
+        entry["code"] = str(code_val)
+        entry["name"] = str(name_val)
+        entry["hex"] = str(hex_val)
+        normalized.append(entry)
+    return normalized
+
+
 def get_palette(user_id=None):
-    default_palette = [
-        {"name": "Branco", "hex": "#FFFFFF"},
-        {"name": "Preto", "hex": "#111827"},
-        {"name": "Vermelho", "hex": "#EF4444"},
-        {"name": "Laranja", "hex": "#F97316"},
-        {"name": "Amarelo", "hex": "#EAB308"},
-        {"name": "Verde", "hex": "#22C55E"},
-        {"name": "Azul", "hex": "#3B82F6"},
-        {"name": "Roxo", "hex": "#A855F7"},
-        {"name": "Rosa", "hex": "#EC4899"},
-        {"name": "Marrom", "hex": "#92400E"},
-        {"name": "Cinza", "hex": "#9CA3AF"},
-    ]
+    default_palette = _normalize_palette([
+        {"code": "H01", "name": "Branco", "hex": "#FFFFFF"},
+        {"code": "H02", "name": "Preto", "hex": "#111827"},
+        {"code": "H03", "name": "Vermelho", "hex": "#EF4444"},
+        {"code": "H04", "name": "Laranja", "hex": "#F97316"},
+        {"code": "H05", "name": "Amarelo", "hex": "#EAB308"},
+        {"code": "H06", "name": "Verde", "hex": "#22C55E"},
+        {"code": "H07", "name": "Azul", "hex": "#3B82F6"},
+        {"code": "H08", "name": "Roxo", "hex": "#A855F7"},
+        {"code": "H09", "name": "Rosa", "hex": "#EC4899"},
+        {"code": "H10", "name": "Marrom", "hex": "#92400E"},
+        {"code": "H11", "name": "Cinza", "hex": "#9CA3AF"},
+    ])
     if not user_id:
         return default_palette
     try:
@@ -124,7 +148,9 @@ def get_palette(user_id=None):
                 )
                 row = cur.fetchone()
                 if row and row.get("palette_data"):
-                    return row["palette_data"]
+                    parsed = _normalize_palette(row["palette_data"])
+                    if parsed:
+                        return parsed
     except Exception:
         pass
     return default_palette
