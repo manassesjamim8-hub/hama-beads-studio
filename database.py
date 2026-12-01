@@ -31,15 +31,21 @@ def init_session_tables():
         expires_at TIMESTAMPTZ NOT NULL,
         created_at TIMESTAMPTZ DEFAULT NOW()
     );
-    CREATE INDEX IF NOT EXISTS idx_user_sessions_token ON user_sessions(session_token);
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS user_id INTEGER;
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS session_token TEXT;
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_user_sessions_token ON user_sessions(session_token);
     """
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(sql)
         conn.commit()
 
+
 def init_db():
     init_session_tables()
+
 
 def create_session_token(user_id: int, days: int = SESSION_TTL_DAYS) -> str:
     init_session_tables()
