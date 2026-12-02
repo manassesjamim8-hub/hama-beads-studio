@@ -266,6 +266,12 @@ if "assembly_completed_codes" not in st.session_state:
     st.session_state.assembly_completed_codes = set()
 if "assembly_color_idx" not in st.session_state:
     st.session_state.assembly_color_idx = 0
+if "assembly_source_key" not in st.session_state:
+    st.session_state.assembly_source_key = "studio_live"
+if "assembly_dim_other_colors" not in st.session_state:
+    st.session_state.assembly_dim_other_colors = True
+if "quick_profile_user_id" not in st.session_state:
+    st.session_state.quick_profile_user_id = None
 
 # --- LOGIN PERSISTENTE VIA COOKIE + TOKEN NO BANCO ---
 COOKIE_NAME = "hama_session_token"
@@ -399,6 +405,142 @@ def push_history(clear_redo=True):
 def reset_assembly_progress():
     st.session_state.assembly_completed_codes = set()
     st.session_state.assembly_color_idx = 0
+
+
+def _get_assembly_candidates(user_id):
+    """
+    Retorna fontes de grade disponíveis para montagem cor por cor sem exigir
+    substituir o rascunho ativo no Estúdio.
+    """
+    candidates = []
+    live_grid = st.session_state.get("grid") or []
+    if gl.count_beads(live_grid):
+        candidates.append({
+            "key": "studio_live",
+            "label": "🎨 Rascunho Atual do Estúdio",
+            "grid": live_grid,
+            "meta": "Grade aberta no editor",
+        })
+
+    if user_id is not None:
+        try:
+            for p in db.get_projects(user_id):
+                p_grid = p.get("grid") or []
+                if gl.count_beads(p_grid):
+                    candidates.append({
+                        "key": f"proj_{p['id']}",
+                        "label": f"📁 Projeto Salvo: {p['name']} ({p['width']}×{p['height']})",
+                        "grid": p_grid,
+                        "meta": f"Preço ref.: R$ {float(p.get('estimated_price') or 0.0):.2f}",
+                    })
+        except Exception:
+            pass
+
+        try:
+            for o in db.get_orders(user_id):
+                raw_gj = o.get("grid_json")
+                if raw_gj:
+                    try:
+                        o_grid = json.loads(raw_gj)
+                    except Exception:
+                        o_grid = []
+                    if gl.count_beads(o_grid):
+                        proj_title = o.get("project_name") or "Molde do pedido"
+                        candidates.append({
+                            "key": f"order_{o['id']}",
+                            "label": f"📦 Pedido #{o['id']} — {o['client_name']} ({proj_title})",
+                            "grid": o_grid,
+                            "meta": f"Status: {o.get('status', 'Pendente')}",
+                        })
+        except Exception:
+            pass
+
+    return candidates
+
+
+def _get_avatar_art_sources(user_id):
+    """
+    Retorna opções de arte já existentes (rascunho, projetos salvos e postagens do usuário)
+    para usar como foto de perfil sem depender de subir arquivo externo.
+    """
+    options = []
+    live_grid = st.session_state.get("grid") or []
+    if gl.count_beads(live_grid):
+        options.append({
+            "id": "live_studio",
+            "label": "🎨 Arte atual no Estúdio",
+            "grid": live_grid,
+        })
+
+    if user_id is not None:
+        try:
+            for p in db.get_projects(user_id):
+                p_grid = p.get("grid") or []
+                if gl.count_beads(p_grid):
+                    options.append({
+                        "id": f"proj_{p['id']}",
+                        "label": f"📁 Projeto salvo: {p['name']}",
+                        "grid": p_grid,
+                    })
+        except Exception:
+            pass
+
+        try:
+            for post in db.get_community_posts(user_id, author_id=user_id):
+                post_grid = post.get("grid") or []
+                if gl.count_beads(post_grid):
+                    options.append({
+                        "id": f"post_{post['id']}",
+                        "label": f"🌟 Publicação: {post['title']}",
+                        "grid": post_grid,
+                    })
+        except Exception:
+            pass
+
+    return options
+
+
+def _render_quick_profile_card(target_user_id):
+    target = db.get_user_profile(target_user_id)
+    if not target:
+        st.info("Perfil não encontrado.")
+        return
+
+    t_rank = db.get_rank_info(target["xp"])
+    av_html = render_avatar_html(target, size=64)
+    st.markdown(
+        f"<div style='display:flex; align-items:center; gap:14px; margin-bottom:10px;'>"
+        f"{av_html}"
+        f"<div><h3 style='margin:0;'>{target['name']}</h3>"
+        f"<span class='rank-pill'>{t_rank['icon']} {t_rank['title']} • Nível {t_rank['level']} • {target['xp']} XP</span>"
+        f"<p style='margin:6px 0 0 0; color:#CBD5E1; font-size:0.9rem;'>{target.get('bio') or 'Sem bio cadastrada.'}</p>"
+        f"</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    t_posts = db.get_community_posts(uid, author_id=target["id"])
+    st.caption(f"🖼️ Trabalhos publicados: **{len(t_posts)}**")
+    if t_posts:
+        prev_cols = st.columns(min(2, len(t_posts)))
+        for idx, up in enumerate(t_posts[:2]):
+            with prev_cols[idx]:
+                st.image(gl.render_showcase_image(up["grid"], global_palette_map, max_dim=260), use_container_width=True)
+                st.caption(f"**{up['title']}** • ❤️ {up['likes_count']}")
+                if st.button("📥 Usar Molde", key=f"qp_imp_{target['id']}_{up['id']}", use_container_width=True):
+                    push_history()
+                    st.session_state.grid = up["grid"]
+                    st.session_state.last_click = None
+                    reset_assembly_progress()
+                    st.toast(f"Molde '{up['title']}' carregado no Estúdio!")
+
+
+if hasattr(st, "dialog"):
+    @st.dialog("👤 Perfil do Artesão")
+    def show_profile_dialog(target_user_id):
+        _render_quick_profile_card(target_user_id)
+        if st.button("Fechar", key=f"close_dlg_{target_user_id}", use_container_width=True):
+            st.session_state.quick_profile_user_id = None
+            st.rerun()
 
 
 def hex_to_rgb(hex_str):
@@ -870,9 +1012,42 @@ def render_studio_workspace():
 
 @st.fragment
 def render_assembly_mode():
-    counts = gl.count_beads(st.session_state.grid)
+    candidates = _get_assembly_candidates(uid if is_logged_in else None)
+    if not candidates:
+        st.info("Nenhuma arte disponível para montagem ainda. Crie uma grade no Estúdio ou abra um projeto salvo.")
+        return
+
+    cand_keys = [c["key"] for c in candidates]
+    if st.session_state.assembly_source_key not in cand_keys:
+        st.session_state.assembly_source_key = cand_keys[0]
+
+    src_col1, src_col2 = st.columns([2.2, 1.3])
+    with src_col1:
+        current_cand_idx = cand_keys.index(st.session_state.assembly_source_key)
+        chosen_cand_label = st.selectbox(
+            "Fonte da arte para montagem cor por cor",
+            [c["label"] for c in candidates],
+            index=current_cand_idx,
+            help="Monte direto um projeto salvo ou pedido sem precisar salvar ou perder seu rascunho atual.",
+        )
+        chosen_cand = candidates[[c["label"] for c in candidates].index(chosen_cand_label)]
+        if chosen_cand["key"] != st.session_state.assembly_source_key:
+            st.session_state.assembly_source_key = chosen_cand["key"]
+            reset_assembly_progress()
+            st.rerun(scope="fragment")
+    with src_col2:
+        st.caption(chosen_cand["meta"])
+        if chosen_cand["key"] != "studio_live":
+            if st.button("🎨 Copiar para o Estúdio", key="asm_copy_studio", use_container_width=True):
+                push_history()
+                st.session_state.grid = copy.deepcopy(chosen_cand["grid"])
+                st.session_state.last_click = None
+                st.toast("Arte copiada para o Estúdio!")
+
+    target_grid = chosen_cand["grid"]
+    counts = gl.count_beads(target_grid)
     if not counts:
-        st.info("Crie ou carregue uma arte no Estúdio para usar o Modo de Montagem.")
+        st.info("A grade selecionada não possui beads.")
         return
 
     ordered_colors = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
@@ -885,17 +1060,32 @@ def render_assembly_mode():
 
     total_beads = sum(counts.values())
     done_beads = sum(qty for code, qty in ordered_colors if code in st.session_state.assembly_completed_codes)
+    remaining_beads = max(0, total_beads - done_beads)
     done_colors = len(st.session_state.assembly_completed_codes)
     pct_beads = done_beads / total_beads if total_beads > 0 else 0.0
 
-    p1, p2, p3 = st.columns([2, 1, 1])
+    p1, p2, p3, p4 = st.columns([2.1, 1.1, 1.1, 0.9])
     with p1:
-        st.caption(f"Progresso da Montagem: **{done_beads} / {total_beads} beads** ({int(pct_beads * 100)}%) • **{done_colors}/{len(ordered_codes)} cores concluídas**")
+        st.caption(
+            f"Progresso: **{done_beads}/{total_beads} beads** ({int(pct_beads * 100)}%) • "
+            f"Restam **{remaining_beads}** • **{done_colors}/{len(ordered_codes)} cores**"
+        )
         st.progress(pct_beads)
     with p2:
-        mirror_for_ironing = st.checkbox("Espelhar guia (ferro)", value=False, help="Útil se você monta invertido para passar apenas de um lado.")
+        mirror_for_ironing = st.checkbox(
+            "Espelhar guia (ferro)",
+            value=False,
+            help="Útil ao montar na placa para passar com ferro e papel manteiga.",
+        )
     with p3:
-        if st.button("🔄 Reiniciar Montagem", use_container_width=True):
+        dim_others = st.checkbox(
+            "Escurecer outras cores",
+            value=st.session_state.assembly_dim_other_colors,
+            help="Reduz o destaque visual das cores que não são a cor ativa.",
+        )
+        st.session_state.assembly_dim_other_colors = dim_others
+    with p4:
+        if st.button("🔄 Reiniciar", use_container_width=True):
             reset_assembly_progress()
             st.rerun(scope="fragment")
 
@@ -932,6 +1122,10 @@ def render_assembly_mode():
     active_code, active_qty = ordered_colors[st.session_state.assembly_color_idx]
     active_info = get_color_info(active_code, prefer_local=True)
     is_done = active_code in st.session_state.assembly_completed_codes
+    stock_note = ""
+    if is_logged_in:
+        avail = int(active_info.get("stock", 0))
+        stock_note = f"<br><span style='font-size:0.86rem; color:#94A3B8;'>Estoque: <strong>{avail}</strong> beads</span>"
 
     c_info_col, c_board_col = st.columns([1, 2.2])
     with c_info_col:
@@ -941,6 +1135,7 @@ def render_assembly_mode():
             f"height:64px; border-radius:10px; border:2px solid rgba(255,255,255,0.28); margin-bottom:12px;'></div>"
             f"<h3 style='margin:0;'>{active_code} — {active_info['name']}</h3>"
             f"<p style='font-size:1.08rem; margin:6px 0 0 0; color:#E2E8F0;'>Coloque <strong>{active_qty} beads</strong> nas posições destacadas em amarelo.</p>"
+            f"{stock_note}"
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -963,7 +1158,7 @@ def render_assembly_mode():
             st.markdown(f"{icon} **{code}** ({info['name']}) — `{qty}x`")
 
     with c_board_col:
-        display_grid = gl.flip_grid_horizontal(st.session_state.grid) if mirror_for_ironing else st.session_state.grid
+        display_grid = gl.flip_grid_horizontal(target_grid) if mirror_for_ironing else target_grid
         w_g, h_g = get_grid_dims(display_grid)
         cell_px = max(12, min(24, 620 // max(w_g, h_g, 1)))
 
@@ -975,7 +1170,7 @@ def render_assembly_mode():
             show_guides=True,
             show_codes=False,
             highlight_code=active_code,
-            completed_codes=st.session_state.assembly_completed_codes,
+            completed_codes=(st.session_state.assembly_completed_codes if st.session_state.assembly_dim_other_colors else set()),
         )
         st.image(guided_img, use_container_width=True)
 
@@ -995,24 +1190,33 @@ with tab_community:
             label_visibility="collapsed",
         )
     with f_col3:
-        with st.popover("📤 Publicar Minha Arte", use_container_width=True):
+        with st.popover("📤 Publicar Arte ou Projeto", use_container_width=True):
             if not is_logged_in:
                 require_login_prompt("publicar suas artes na Comunidade")
             else:
-                art_rank, rank_icon, xp_rew = gl.calculate_art_difficulty(st.session_state.grid, palette_map)
+                user_saved_projects = db.get_projects(uid)
+                pub_sources = {"🎨 Grade atual do Estúdio": st.session_state.grid}
+                for sp in user_saved_projects:
+                    if gl.count_beads(sp.get("grid") or []):
+                        pub_sources[f"📁 Projeto salvo: {sp['name']}"] = sp["grid"]
+
+                chosen_pub_src = st.selectbox("Origem da arte", list(pub_sources.keys()), key="pub_src_sel")
+                pub_grid = pub_sources[chosen_pub_src]
+                art_rank, rank_icon, xp_rew = gl.calculate_art_difficulty(pub_grid, palette_map)
                 st.markdown(f"**Dificuldade detectada:** `{rank_icon} {art_rank}` (**+{xp_rew} XP**)")
                 with st.form("publish_post_form"):
-                    post_title = st.text_input("Título da Arte", placeholder="Ex: Scooby-Doo Pixel Art")
-                    post_desc = st.text_area("Descrição / Dicas", placeholder="Feito com 2 placas Midi...")
+                    default_title = chosen_pub_src.split(": ", 1)[1] if ": " in chosen_pub_src else ""
+                    post_title = st.text_input("Título da Arte", value=default_title, placeholder="Ex: Scooby-Doo Pixel Art")
+                    post_desc = st.text_area("Descrição / Dicas", placeholder="Feito com 2 placas Midi, passado com papel manteiga...")
                     if st.form_submit_button(f"Publicar Agora (+{xp_rew} XP)", type="primary", use_container_width=True):
-                        total_b = sum(gl.count_beads(st.session_state.grid).values())
+                        total_b = sum(gl.count_beads(pub_grid).values())
                         if not post_title.strip():
                             st.error("Dê um título para a sua publicação.")
                         elif total_b == 0:
-                            st.error("Sua grade atual está vazia! Crie uma arte no Estúdio primeiro.")
+                            st.error("A origem escolhida está vazia! Crie ou selecione um projeto com beads.")
                         else:
-                            w_g, h_g = get_grid_dims(st.session_state.grid)
-                            db.publish_community_post(uid, post_title, post_desc, w_g, h_g, st.session_state.grid, art_rank, xp_rew)
+                            w_g, h_g = get_grid_dims(pub_grid)
+                            db.publish_community_post(uid, post_title, post_desc, w_g, h_g, pub_grid, art_rank, xp_rew)
                             st.success(f"Publicado! Você ganhou +{xp_rew} XP!")
                             st.rerun()
 
@@ -1053,8 +1257,19 @@ with tab_community:
                     with hc2:
                         if st.button("👤 Perfil", key=f"vis_{post['id']}", use_container_width=True):
                             st.session_state.viewing_profile_id = post["user_id"]
+                            st.session_state.quick_profile_user_id = post["user_id"]
                             st.query_params["perfil"] = str(post["user_id"])
-                            st.toast(f"Perfil de {post['author_name']} carregado na aba '👤 Perfis & Missões'!")
+                            if hasattr(st, "dialog"):
+                                show_profile_dialog(post["user_id"])
+                            else:
+                                st.rerun()
+
+                    if not hasattr(st, "dialog") and st.session_state.quick_profile_user_id == post["user_id"]:
+                        with st.expander("👤 Resumo do Perfil do Artesão", expanded=True):
+                            _render_quick_profile_card(post["user_id"])
+                            if st.button("Ocultar", key=f"hide_qp_{post['id']}"):
+                                st.session_state.quick_profile_user_id = None
+                                st.rerun()
 
                     st.markdown(
                         f"<div style='margin-top:8px;'>"
@@ -1165,16 +1380,23 @@ with tab_profile:
 
                     st.divider()
                     st.subheader("📸 Foto & Dados do Perfil")
-                    if st.button("🎨 Usar Arte Atual do Estúdio como Foto de Perfil", use_container_width=True):
-                        total_b = sum(gl.count_beads(st.session_state.grid).values())
-                        if total_b == 0:
-                            st.error("Crie uma arte no Estúdio primeiro!")
-                        else:
-                            art_av = gl.render_showcase_image(st.session_state.grid, global_palette_map, max_dim=180)
+                    avatar_art_sources = _get_avatar_art_sources(uid)
+                    if avatar_art_sources:
+                        av_labels = [opt["label"] for opt in avatar_art_sources]
+                        chosen_av_label = st.selectbox(
+                            "Escolher pixel art já criada para avatar",
+                            av_labels,
+                            key="avatar_art_picker",
+                        )
+                        chosen_av_opt = avatar_art_sources[av_labels.index(chosen_av_label)]
+                        if st.button("🖼️ Aplicar Pixel Art Selecionada no Avatar", use_container_width=True):
+                            art_av = gl.render_showcase_image(chosen_av_opt["grid"], global_palette_map, max_dim=180)
                             b64_str = image_to_base64_avatar(art_av)
                             db.update_user_profile(uid, current_user["name"], current_user["bio"], current_user["avatar_color"], avatar_base64=b64_str)
-                            st.success("Foto de perfil atualizada com sua pixel art!")
+                            st.success("Foto de perfil atualizada!")
                             st.rerun()
+                    else:
+                        st.caption("Crie uma arte no Estúdio, salve um projeto ou publique na Comunidade para usar como avatar.")
 
                     with st.form("edit_profile_form"):
                         new_name = st.text_input("Nome de Exibição", value=current_user["name"])
